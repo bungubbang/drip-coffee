@@ -7,8 +7,8 @@
 <meta name="theme-color" content="#0c0d10">
 <title>V60 드립 가이드</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=69b0708d">
-<script src="app.js?v=316c4d20" defer></script>
+<link rel="stylesheet" href="style.css?v=550a574f">
+<script src="app.js?v=eaaea4fd" defer></script>
 </head>
 <body data-view="setup" data-state="loading">
 
@@ -34,18 +34,21 @@
   </div>
   <p id="storeNotice" class="beanHint danger" role="status"></p>
 
-  <div class="gearStep" id="gearStep" hidden>
-    <fieldset class="seg options"><legend>그라인더</legend><div id="grinderFirstChoices"></div></fieldset>
-    <div class="beanBlock" id="grinderFirst" hidden>
-      <label for="grinderFirstName">그라인더 이름 (필수)</label>
-      <input type="text" id="grinderFirstName" maxlength="80">
-    </div>
-    <fieldset class="seg options three"><legend>드리퍼 · 하리오 V60 02</legend><div id="dripperFirstChoices"></div></fieldset>
-    <div class="beanBlock" id="dripperFirst" hidden>
-      <label for="dripperFirstName">드리퍼 이름 (필수)</label>
-      <input type="text" id="dripperFirstName" maxlength="80">
-      <p class="beanHint">붓는 순서는 V60 02 기준입니다.</p>
-    </div>
+  <div class="gearHome" id="gearHome" hidden>
+    <div id="gearHomeSlot"><div class="gearStep" id="gearStep">
+      <fieldset class="seg options"><legend>그라인더</legend><div id="grinderChoices"></div></fieldset>
+      <div class="beanActions">
+        <button type="button" id="grinderAdd" class="beanButton">+ 그라인더 추가</button>
+        <button type="button" id="grinderDelete" class="beanButton danger" hidden>선택한 그라인더 삭제</button>
+      </div>
+      <fieldset class="seg options"><legend>드리퍼</legend><div id="dripperChoices"></div></fieldset>
+      <div class="beanActions">
+        <button type="button" id="dripperAdd" class="beanButton">+ 드리퍼 추가</button>
+        <button type="button" id="dripperDelete" class="beanButton danger" hidden>선택한 드리퍼 삭제</button>
+      </div>
+      <p id="gearNotice" class="beanHint" role="status"></p>
+    </div></div>
+    <button type="button" id="gearRestore" class="beanButton">백업 불러오기</button>
   </div>
 
   <div class="pickers" id="pickers" hidden>
@@ -69,6 +72,7 @@
     <p id="beanWarning" class="beanHint danger" role="status"></p>
     <fieldset class="seg" id="temps"><legend>온도 · 분량</legend></fieldset>
     <fieldset class="seg" id="sizes" aria-label="분량"></fieldset>
+    <p id="sizeNotice" class="beanHint" role="status"></p>
   </div>
 
   <section class="card" id="brewCard" aria-label="준비 설정" hidden>
@@ -78,7 +82,7 @@
     </div>
     <div class="gearWarning" id="gearMismatch" hidden>
       <p id="gearMismatchText" role="status"></p>
-      <button type="button" id="requestGearBean" class="beanButton" hidden>내 장비 값 받기</button>
+      <button type="button" id="requestGearBean" class="beanButton">내 장비 값 받기</button>
     </div>
     <dl class="metrics">
       <div><dt>원두</dt><dd id="sCoffee"></dd></div>
@@ -94,6 +98,7 @@
       <thead><tr><th>시간</th><th>할 일</th><th class="num">붓기</th><th class="num">누적</th><th class="num">유속</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
+    <p id="beanTip" class="beanHint tip"></p>
   </details>
 
   <button type="button" id="start" class="cta" disabled hidden>▶&#xFE0E; 추출 시작하기</button>
@@ -111,30 +116,54 @@
     <button type="button" id="closeGear" class="beanButton">닫기</button>
   </header>
   <form class="beanDialogBody" id="gearForm">
-    <div class="beanBlock">
-      <label for="grinderChoice">그라인더</label>
-      <select id="grinderChoice" autofocus></select>
-      <div class="beanBlock" id="customGrinder" hidden>
-        <label for="grinderName">그라인더 이름 (필수)</label>
-        <input type="text" id="grinderName" maxlength="80" disabled>
-      </div>
-    </div>
-    <div class="beanBlock">
-      <label for="dripperChoice">드리퍼</label>
-      <select id="dripperChoice"></select>
-      <div class="beanBlock" id="customDripper" hidden>
-        <label for="dripperName">드리퍼 이름 (필수)</label>
-        <input type="text" id="dripperName" maxlength="80" disabled>
-        <p class="beanHint">붓는 순서는 V60 02 기준입니다.</p>
-      </div>
-    </div>
+    <div id="gearSlot"></div>
     <button type="submit" class="beanButton beanSave" id="saveGear">저장</button>
     <p id="gearError" class="beanHint danger" role="alert"></p>
     <div class="beanBlock resetBlock">
-      <p class="beanHint">장비와 마지막 선택을 지우고 처음 설정으로 돌아갑니다. 추가한 내 원두는 남습니다.</p>
+      <p class="beanHint">장비 선택과 마지막 선택을 지우고 처음 설정으로 돌아갑니다. 추가한 내 원두와 장비는 남습니다.</p>
       <button type="button" id="resetSetup" class="beanButton danger">처음부터 다시 설정</button>
     </div>
   </form>
+</dialog>
+
+<dialog class="beanDialog" id="equipDialog" aria-labelledby="equipTitle">
+  <header class="beanDialogHead">
+    <h2 id="equipTitle"></h2>
+    <button type="button" id="closeEquip" class="beanButton" autofocus>닫기</button>
+  </header>
+  <div class="beanDialogBody">
+    <div class="beanBlock">
+      <label for="equipName" id="equipNameLabel"></label>
+      <input type="text" id="equipName" maxlength="80" required aria-describedby="equipHelp">
+      <p id="equipHelp" class="beanHint">복사한 프롬프트를 Claude, ChatGPT, Gemini 등에 붙여넣으세요.</p>
+      <button type="button" id="copyEquipPrompt" class="beanButton">프롬프트 복사</button>
+      <p id="equipPromptNotice" class="beanHint" role="status"></p>
+    </div>
+    <div class="beanBlock">
+      <label for="equipJson" id="equipJsonLabel"></label>
+      <textarea id="equipJson" rows="4" spellcheck="false" placeholder="AI 답변을 여기에 붙여넣으세요"></textarea>
+      <div class="beanActions">
+        <button type="button" id="validateEquip" class="beanButton">검증 및 미리보기</button>
+        <button type="button" id="copyDamagedEquip" class="beanButton" hidden>손상된 장비 원문 복사</button>
+        <button type="button" id="cleanDamagedEquip" class="beanButton danger" hidden>손상된 장비 저장값 정리</button>
+      </div>
+      <p id="equipWarning" class="beanHint danger" role="status"></p>
+      <p id="equipError" class="beanHint danger errors" role="alert"></p>
+      <button type="button" id="copyEquipError" class="beanButton" hidden>검증 오류 복사</button>
+    </div>
+    <p id="equipCopyNotice" class="beanHint" role="status"></p>
+    <div id="equipManual" class="beanBlock" hidden>
+      <label for="equipCopyText">아래 내용을 직접 선택해 복사하세요</label>
+      <textarea id="equipCopyText" rows="5" readonly></textarea>
+    </div>
+    <section id="equipPreview" class="beanBlock" aria-labelledby="equipPreviewTitle" hidden>
+      <h3 id="equipPreviewTitle" tabindex="-1">저장 미리보기</h3>
+      <p class="beanHint">‘공식’ 표기도 AI가 작성한 값입니다. 저장 전에 제조사 자료와 대조해 주세요.</p>
+      <div id="equipPreviewList"></div>
+      <button type="button" id="saveEquip" class="beanButton beanSave">저장</button>
+      <p id="saveEquipError" class="beanHint danger" role="alert"></p>
+    </section>
+  </div>
 </dialog>
 
 <dialog class="beanDialog" id="beanDialog" aria-labelledby="beanTitle">
@@ -143,9 +172,13 @@
     <button type="button" id="closeBean" class="beanButton" autofocus>닫기</button>
   </header>
   <div class="beanDialogBody">
-    <div class="beanBlock">
-      <label for="beanSubject">원두 이름 또는 상품 주소</label>
-      <input type="text" id="beanSubject" maxlength="2048" aria-describedby="promptHelp">
+    <div class="beanBlock" id="beanAsk">
+      <label for="beanBrand">브랜드 (필수)</label>
+      <input type="text" id="beanBrand" maxlength="120" required placeholder="예: 빈브라더스">
+      <label for="beanName">원두 이름 (필수)</label>
+      <input type="text" id="beanName" maxlength="120" required placeholder="예: 블랙수트">
+      <label for="beanUrl">상품 주소 (선택)</label>
+      <input type="url" id="beanUrl" maxlength="2048" inputmode="url" aria-describedby="promptHelp">
       <p id="promptHelp" class="beanHint">복사한 프롬프트를 Claude, ChatGPT, Gemini 등에 붙여넣으세요.</p>
       <button type="button" id="copyPrompt" class="beanButton">프롬프트 복사</button>
       <p id="promptNotice" class="beanHint" role="status"></p>
@@ -155,12 +188,12 @@
       <textarea id="beanJson" rows="4" spellcheck="false" placeholder="AI 답변이나 백업을 여기에 붙여넣으세요"></textarea>
       <div class="beanActions">
         <button type="button" id="validateBean" class="beanButton">검증 및 미리보기</button>
-        <button type="button" id="copyBackup" class="beanButton">내 원두 전체 복사</button>
+        <button type="button" id="copyBackup" class="beanButton">내 원두와 장비 전체 복사</button>
         <button type="button" id="copyDamagedBeans" class="beanButton" hidden>손상된 저장 원문 복사</button>
         <button type="button" id="copyDeferredBeans" class="beanButton" hidden>보류된 항목 포함 원문 복사</button>
         <button type="button" id="cleanDamagedBeans" class="beanButton danger" hidden>손상된 저장값 정리</button>
       </div>
-      <p id="beanError" class="beanHint danger" role="alert"></p>
+      <p id="beanError" class="beanHint danger errors" role="alert"></p>
       <button type="button" id="copyBeanError" class="beanButton" hidden>검증 오류 복사</button>
     </div>
     <p id="copyNotice" class="beanHint" role="status"></p>
@@ -182,7 +215,7 @@
 <main class="brew" id="brew" tabindex="-1" aria-label="추출 화면">
   <header class="bar">
     <button type="button" id="back" class="chip-button">← 설정</button>
-    <p class="context"><i id="wakeDot" role="img" aria-label="화면 꺼짐 방지 켜짐" hidden></i><span id="context"></span></p>
+    <p class="context"><i id="wakeDot" role="img" aria-label="화면 꺼짐 방지 켜짐" hidden></i><span class="names"><small id="contextTop"></small><b id="context"></b></span></p>
     <div class="pills">
       <button type="button" id="mute" class="chip-button" aria-label="음성 안내" aria-pressed="true">🔊</button>
       <button type="button" id="speed" class="chip-button">1x</button>
@@ -194,6 +227,7 @@
     <div class="banner" id="now">
       <p class="state" id="nowState"></p>
       <h2 id="nowTitle" aria-live="polite"></h2>
+      <p class="big" id="nowBig" hidden></p>
       <p class="next" id="nowNext"></p>
     </div>
 
@@ -206,6 +240,7 @@
           <radialGradient id="gSlurry" cx="50%" cy="50%" r="55%"><stop offset="0" stop-color="#9a5c30" stop-opacity=".72"/><stop offset=".75" stop-color="#6e3f1d" stop-opacity=".58"/><stop offset="1" stop-color="#472611" stop-opacity=".32"/></radialGradient>
           <radialGradient id="gWater" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#e0f2fe" stop-opacity=".98"/><stop offset=".45" stop-color="#38bdf8" stop-opacity=".75"/><stop offset="1" stop-color="#0284c7" stop-opacity="0"/></radialGradient>
         </defs>
+        <g id="artV60">
         <path d="M304 162C338 162 344 168 344 180C344 192 338 198 304 198Z" fill="#1b1f25" stroke="#4b5563" stroke-width="2"/>
         <ellipse cx="328" cy="180" rx="7" ry="9" class="hole"/>
         <circle cx="180" cy="180" r="140" fill="url(#gBody)" stroke="#4b5563" stroke-width="2"/>
@@ -232,6 +267,15 @@
           <circle cx="88" cy="88" r="36" fill="#14171c" stroke="#6b7280" stroke-width="1.8"/>
           <circle cx="88" cy="88" r="10" fill="#272b33" stroke="#6b7280"/>
           <circle cx="1" cy="3" r="3.5" fill="#38bdf8" stroke="#e0f2fe"/>
+        </g>
+        </g>
+        <g id="artPlain" class="plain" visibility="hidden">
+          <circle cx="180" cy="180" r="132" fill="none" stroke="#2a2d37" stroke-width="16"/>
+          <circle id="plainArc" cx="180" cy="180" r="132" fill="none" stroke="#38bdf8" stroke-width="16" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" transform="rotate(-90 180 180)"/>
+          <g id="plainNow">
+            <text id="plainNum" x="180" y="192" text-anchor="middle"></text>
+            <text id="plainLabel" x="180" y="226" text-anchor="middle" class="wait-label"></text>
+          </g>
         </g>
         <g id="count" class="count" visibility="hidden">
           <circle cx="180" cy="180" r="62"/>
