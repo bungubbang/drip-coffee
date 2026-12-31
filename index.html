@@ -7,8 +7,8 @@
 <meta name="theme-color" content="#0c0d10">
 <title>V60 드립 가이드</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css">
-<script src="app.js" defer></script>
+<link rel="stylesheet" href="style.css?v=69b0708d">
+<script src="app.js?v=316c4d20" defer></script>
 </head>
 <body data-view="setup" data-state="loading">
 
@@ -23,13 +23,45 @@
 
   <p id="error" class="error" role="alert" hidden></p>
 
-  <div class="pickers" id="pickers">
-    <button type="button" id="editGear" class="beanButton gearButton" disabled>
-      <span><strong>내 장비</strong><small id="myGearSummary">타임모어 C5 Pro · 하리오 V60 02 플라스틱</small></span>
+  <div class="stepHead" id="stepHead" hidden>
+    <ol class="steps" aria-label="처음 설정 단계">
+      <li id="gearMark">장비</li>
+      <li id="beanMark">원두</li>
+      <li id="amountMark">온도 · 분량</li>
+    </ol>
+    <h2 id="stepTitle" tabindex="-1"></h2>
+    <p id="stepHint" class="beanHint"></p>
+  </div>
+  <p id="storeNotice" class="beanHint danger" role="status"></p>
+
+  <div class="gearStep" id="gearStep" hidden>
+    <fieldset class="seg options"><legend>그라인더</legend><div id="grinderFirstChoices"></div></fieldset>
+    <div class="beanBlock" id="grinderFirst" hidden>
+      <label for="grinderFirstName">그라인더 이름 (필수)</label>
+      <input type="text" id="grinderFirstName" maxlength="80">
+    </div>
+    <fieldset class="seg options three"><legend>드리퍼 · 하리오 V60 02</legend><div id="dripperFirstChoices"></div></fieldset>
+    <div class="beanBlock" id="dripperFirst" hidden>
+      <label for="dripperFirstName">드리퍼 이름 (필수)</label>
+      <input type="text" id="dripperFirstName" maxlength="80">
+      <p class="beanHint">붓는 순서는 V60 02 기준입니다.</p>
+    </div>
+  </div>
+
+  <div class="pickers" id="pickers" hidden>
+    <div class="beanStep" id="beanStep" hidden>
+      <div class="gearWarning" id="exampleWarning" hidden>
+        <p id="exampleWarningText"></p>
+        <button type="button" id="beanStepRequest" class="beanButton">내 장비 값 받기</button>
+      </div>
+      <button type="button" id="beanStepAdd" class="beanButton beanAddMain">+ 원두 추가<small>AI에게 받은 값으로 내 원두를 넣습니다</small></button>
+    </div>
+    <button type="button" id="editGear" class="beanButton gearButton">
+      <span><strong>내 장비</strong><small id="myGearSummary"></small></span>
       <span aria-hidden="true">›</span>
     </button>
     <fieldset class="beans" id="beans"><legend>원두</legend><div id="beanChoices"></div></fieldset>
-    <div class="beanActions">
+    <div class="beanActions" id="beanActions">
       <button type="button" id="addBean" class="beanButton" disabled>+ 원두 추가</button>
       <button type="button" id="deleteBean" class="beanButton danger" hidden>선택한 원두 삭제</button>
     </div>
@@ -39,9 +71,9 @@
     <fieldset class="seg" id="sizes" aria-label="분량"></fieldset>
   </div>
 
-  <section class="card" aria-label="준비 설정">
+  <section class="card" id="brewCard" aria-label="준비 설정" hidden>
     <div class="hero">
-      <div><p class="key" id="grindHeading">타임모어 C5 Pro 다이얼</p><p class="dial"><b id="sDial"></b> <span id="sClicks"></span></p></div>
+      <div><p class="key" id="grindHeading"></p><p class="dial"><b id="sDial"></b> <span id="sClicks"></span></p></div>
       <div><p class="key">물 온도</p><p class="temp" id="sTemp"></p></div>
     </div>
     <div class="gearWarning" id="gearMismatch" hidden>
@@ -56,7 +88,7 @@
     </dl>
   </section>
 
-  <details class="timeline">
+  <details class="timeline" id="timeline" hidden>
     <summary><span id="memo"></span><b>타임라인</b></summary>
     <table>
       <thead><tr><th>시간</th><th>할 일</th><th class="num">붓기</th><th class="num">누적</th><th class="num">유속</th></tr></thead>
@@ -64,7 +96,12 @@
     </table>
   </details>
 
-  <button type="button" id="start" class="cta" disabled>▶&#xFE0E; 추출 시작하기</button>
+  <button type="button" id="start" class="cta" disabled hidden>▶&#xFE0E; 추출 시작하기</button>
+  <p id="stepError" class="beanHint danger" role="alert"></p>
+  <div class="stepNav" id="stepNav" hidden>
+    <button type="button" id="stepBack" class="beanButton">← 이전</button>
+    <button type="button" id="stepNext" class="cta" disabled></button>
+  </div>
   <p class="note" id="note" role="status"></p>
 </main>
 
@@ -93,6 +130,10 @@
     </div>
     <button type="submit" class="beanButton beanSave" id="saveGear">저장</button>
     <p id="gearError" class="beanHint danger" role="alert"></p>
+    <div class="beanBlock resetBlock">
+      <p class="beanHint">장비와 마지막 선택을 지우고 처음 설정으로 돌아갑니다. 추가한 내 원두는 남습니다.</p>
+      <button type="button" id="resetSetup" class="beanButton danger">처음부터 다시 설정</button>
+    </div>
   </form>
 </dialog>
 

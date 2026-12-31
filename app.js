@@ -14,6 +14,19 @@ const mmss = (t) => {
 const store = {
   read(key) { return localStorage.getItem("coffee-" + key); },
   write(key, value) { localStorage.setItem("coffee-" + key, JSON.stringify(value)); },
+  // 전부 지우거나, 하나라도 못 지우면 되돌리고 오류를 낸다. 같은 주소를 쓰는 다른 페이지의 키는 건드리지 않는다.
+  remove(keys) {
+    const before = keys.map((key) => this.read(key));
+    try {
+      for (const key of keys) localStorage.removeItem("coffee-" + key);
+      if (keys.some((key) => this.read(key) !== null)) throw new Error("저장된 값이 남아 있습니다.");
+    } catch (error) {
+      keys.forEach((key, i) => {
+        try { if (before[i] !== null) localStorage.setItem("coffee-" + key, before[i]); } catch { /* 되돌리지 못해도 실패로 알린다 */ }
+      });
+      throw error;
+    }
+  },
   get(key) { try { return JSON.parse(this.read(key)); } catch { return null; } },
   set(key, value) { try { this.write(key, value); } catch { /* 기존 설정은 저장이 막혀도 쓸 수 있게 한다 */ } },
 };
@@ -168,7 +181,7 @@ function fire(before, inclusive = false) {
 
 // 누른 그 순간 소리를 풀고 화면을 바꾼다. 처음 시작과 "다시 추출하기"가 같이 쓴다.
 async function start() {
-  if (state !== "ready" && state !== "done") return;
+  if (!plan || (state !== "ready" && state !== "done")) return;
   const mine = ++run;
   sound.stop();
   try { sound.unlock(); } catch { /* 소리를 준비하지 못해도 타이머는 시작한다 */ }
@@ -225,7 +238,11 @@ function toSetup() {
   if (beansChanged) {
     beansChanged = false;
     refreshBeans(loadBeans(), picked("bean"));
-  } else renderGear(plan.bean, plan.setting);
+  }
+  if (gearChanged) {
+    gearChanged = false;
+    syncGear();
+  }
 }
 
 // 붓는 중에 잘못 눌러 끝나지 않게, 진행 중일 때만 한 번 더 누르게 한다. 타이머와 음성은 그동안 계속된다.
@@ -432,7 +449,7 @@ function render() {
 // ── 설정 화면 ─────────────────────────────────────────────
 
 function choices(parent, name, items, chosen, onPick) {
-  const box = document.createElement("div");
+  const box = document.createElement("div"), inputs = [];
   box.className = "choices";
   for (const item of items) {
     const label = document.createElement("label"), input = document.createElement("input"), text = document.createElement("span");
@@ -440,13 +457,18 @@ function choices(parent, name, items, chosen, onPick) {
     input.addEventListener("change", onPick);
     label.dataset.id = item.id;
     text.textContent = item.name;
-    if (item.sub) { const small = document.createElement("small"); small.textContent = item.sub; text.append(small); }
+    for (const sub of [item.sub, item.tag]) {
+      if (sub) { const small = document.createElement("small"); small.textContent = sub; text.append(small); }
+    }
     label.append(input, text);
     box.append(label);
+    inputs.push(input);
   }
   parent.append(box);
+  return inputs;
 }
-const picked = (name) => document.querySelector(`input[name=${name}]:checked`).value;
+const picked = (name) => document.querySelector(`input[name=${name}]:checked`)?.value;
+const currentPick = () => ({ bean: picked("bean"), temp: picked("temp"), size: picked("size") });
 
 function value(id, text, small) {
   $(id).textContent = text;
@@ -471,7 +493,12 @@ const pickOptions = () => choose(true);
 
 function choose(persist = false) {
   if (state !== "ready" && state !== "loading") return;
-  const pick = { bean: picked("bean"), temp: picked("temp"), size: picked("size") };
+  const pick = currentPick();
+  $("deleteBean").hidden = !customBeans.some(({ id }) => id === pick.bean);
+  if (step) {                               // 처음 설정 중에는 고른 데까지만 저장하고 값은 보여 주지 않는다
+    if (persist) savePick(pick);
+    return step === "amount" && !pick.bean ? showStep("bean") : renderStep();
+  }
   if (persist) store.set(PICK_KEY, pick);
   plan = buildPlan(pick.bean, pick.temp, pick.size);
   const { bean, profile, setting, steps } = plan;
@@ -483,7 +510,6 @@ function choose(persist = false) {
   $("iceBox").hidden = !profile.ice;
   value("sIce", `${profile.ice}g`);
   value("sFinish", mmss(setting.finish), `${basisName(setting.basis)} ${setting.window.map(mmss).join("~")}`);
-  $("deleteBean").hidden = !customBeans.some(({ id }) => id === bean.id);
   $("memo").textContent = pours.map((p) => `${mmss(p.start)} ${p.to}g`).join(" → ");
   $("context").textContent = [bean.name, `${data.temps.find((t) => t.id === pick.temp).name} ${sizeName(data.sizes.find((s) => s.id === pick.size))}`].join(" · ");
 
@@ -520,19 +546,25 @@ const GRINDERS = [
   { grinder: "타임모어 C2", aliases: ["Timemore C2", "Timemore Chestnut C2"],
     unit: "클릭", pourOver: [15, 24], minWarning: 15 },
 ];
-const DRIPPERS = ["플라스틱", "도자기", "유리", "금속"].map((material) => `하리오 V60 02 ${material}`);
+const V60 = "하리오 V60 02 ";
+const DRIPPERS = ["플라스틱", "도자기", "유리", "금속"].map((material) => `${V60}${material}`);
 const DEFAULT_GEAR = myGearFor(GRINDERS[0].grinder, DRIPPERS[0]);
 const GEAR_KEY = "gear";
 const GEAR_NAME_LIMIT = 80;
 const MAX_GRIND = 1000;
-let myGear, gearFormRaw;
+const RESET_FAILED = "저장된 설정을 지우지 못해 다시 설정하지 않았습니다. 브라우저의 저장 공간이나 차단 설정을 확인해 주세요.";
+let myGear = null;                   // 고르기 전에는 null. 기본 장비로 대신하지 않는다
+let gearStored = false;              // 저장이 막힌 브라우저에서는 myGear 가 있어도 false
+let gearChanged = false;             // 추출하는 동안 다른 탭에서 장비가 바뀌었다
+let gearFormRaw;
 
 const gearIdentity = (name) => name.normalize().toLowerCase();
 const grinderIdentity = (name) => gearIdentity(name).replace(/^timemore c5 pro$/, "타임모어 c5 pro");
 const isC5 = ({ grinder }) => grinderIdentity(grinder) === grinderIdentity(DEFAULT_GEAR.grinder);
 const sameGrinderName = (a, b) => grinderIdentity(a.grinder) === grinderIdentity(b.grinder);
 const sameGrinder = (a, b) => sameGrinderName(a, b) && a.unit === b.unit;
-const matchesMyGrinder = (gear) => sameGrinderName(gear, myGear) && (!myGear.unit || gear.unit === myGear.unit);
+const listedGrinder = ({ grinder }) => findGrinderPreset(grinder)?.grinder ?? grinder;
+const matchesMyGrinder = (gear) => sameGrinderName({ grinder: listedGrinder(gear) }, myGear) && (!myGear.unit || gear.unit === myGear.unit);
 const sameDripper = (a, b) => gearIdentity(a.dripper) === gearIdentity(b.dripper);
 const sameGear = (a, b) => sameGrinder(a, b) && sameDripper(a, b);
 const gearLabel = ({ grinder, dripper }) => `${grinder} · ${dripper}`;
@@ -581,15 +613,17 @@ function validateGear(raw, storedId) {
   return gear;
 }
 
-function loadGear(raw = store.get(GEAR_KEY)) {
-  if (!isObject(raw)) return DEFAULT_GEAR;
+function parseGear(raw) {
   try {
-    const grinder = gearName(raw.grinder, "그라인더 이름");
-    const dripper = gearName(raw.dripper, "드리퍼 이름");
-    return myGearFor(grinder, dripper);
+    const { grinder, dripper } = JSON.parse(raw);
+    return myGearFor(gearName(grinder, "그라인더 이름"), gearName(dripper, "드리퍼 이름"));
   } catch {
-    return DEFAULT_GEAR;
+    return null;                     // 없거나 읽을 수 없으면 고르지 않은 것으로 본다
   }
+}
+
+function loadGear() {
+  try { return parseGear(store.read(GEAR_KEY)); } catch { return null; }
 }
 
 function renderGear(bean, setting) {
@@ -625,10 +659,10 @@ function openGear() {
   gearFormRaw = undefined;
   try {
     gearFormRaw = store.read(GEAR_KEY);
-    myGear = loadGear(JSON.parse(gearFormRaw));
-  } catch {
-    myGear = DEFAULT_GEAR;
-  }
+    const stored = parseGear(gearFormRaw);
+    if (!stored && gearStored) return resumeSetup();      // 다른 탭에서 다시 설정했다
+    myGear = stored ?? myGear;
+  } catch { /* 읽지 못하면 지금 고른 장비를 그대로 보여 준다 */ }
   renderGear(plan.bean, plan.setting);
   const preset = grinderPreset(myGear);
   $("grinderChoice").value = preset?.grinder ?? "custom";
@@ -658,18 +692,51 @@ function saveGear() {
       set("gearError", "다른 탭에서 내 장비가 바뀌었습니다. 창을 다시 열어 확인해 주세요.");
       return;
     }
+    if (!gearStored) store.write(PICK_KEY, currentPick());
     store.write(GEAR_KEY, gear);
   } catch {
     set("gearError", "내 장비를 저장하지 못했습니다. 브라우저의 저장 공간이나 차단 설정을 확인해 주세요.");
     return;
   }
   myGear = gear;
+  gearStored = true;
+  set("storeNotice", "");
   renderGear(plan.bean, plan.setting);
   $("gearDialog").close();
 }
 
+function resetSetup() {
+  if (state !== "ready" || document.body.dataset.view !== "setup") return;
+  try {
+    store.remove([GEAR_KEY, PICK_KEY, LEGACY_PICK_KEY]);
+  } catch {
+    set("gearError", RESET_FAILED);
+    return;
+  }
+  set("beanNotice", "");
+  resumeSetup();
+}
+
+function askReset() {
+  if (state !== "ready") return;
+  set("gearError", "");
+  if (!window.confirm("내 장비와 마지막 선택(원두, 온도, 분량)을 지우고 처음부터 다시 설정할까요?\n추가한 내 원두는 지우지 않습니다. 음성과 비프 설정도 그대로 둡니다.")) return;
+  return changeStorage(GEAR_KEY, resetSetup, () => set("gearError", RESET_FAILED));
+}
+
+// 다른 탭에서 장비나 처음 설정이 바뀌었다.
+function syncGear() {
+  if (document.body.dataset.view !== "setup") { gearChanged = true; return; }
+  const stored = loadGear();
+  if (step || (!stored && gearStored)) return resumeSetup();
+  if (stored) {
+    myGear = stored;
+    gearStored = true;
+  }
+  renderGear(plan.bean, plan.setting);
+}
+
 function initGear() {
-  myGear = loadGear();
   for (const [id, names] of [["grinderChoice", GRINDERS.map((g) => g.grinder)], ["dripperChoice", DRIPPERS]]) {
     for (const name of [...names, "custom"]) {
       const option = appendBeanText($(id), "option", name === "custom" ? "직접 입력" : name);
@@ -677,18 +744,154 @@ function initGear() {
     }
     $(id).addEventListener("change", showGearFields);
   }
-  $("editGear").disabled = false;
   $("editGear").addEventListener("click", openGear);
   $("closeGear").addEventListener("click", () => $("gearDialog").close());
+  $("resetSetup").addEventListener("click", askReset);
   $("gearForm").addEventListener("submit", (event) => {
     event.preventDefault();
     return changeStorage(GEAR_KEY, saveGear, (error) => set("gearError", error.message));
   });
   $("requestGearBean").addEventListener("click", () => openBean(beanLabel(plan.bean)));
   window.addEventListener("storage", (event) => {
-    if (event.key !== `coffee-${GEAR_KEY}` && event.key !== null) return;
-    myGear = loadGear();
-    if (plan && document.body.dataset.view === "setup") renderGear(plan.bean, plan.setting);
+    if (event.key === `coffee-${GEAR_KEY}` || event.key === null || (step && event.key === `coffee-${PICK_KEY}`)) syncGear();
+  });
+  window.addEventListener("pageshow", (event) => { if (event.persisted) syncGear(); });   // 뒤로 가기로 되살아난 화면은 알림을 놓쳤을 수 있다
+}
+
+// ── 처음 설정 ─────────────────────────────────────────────
+
+const STEPS = ["gear", "bean", "amount"];
+const STEP_TITLES = { gear: "쓰는 장비를 고르세요", bean: "원두를 고르세요", amount: "온도와 분량을 고르세요" };
+let step = "gear";                   // 다 고르면 ""
+let amountInputs = [], gearInputs = [];
+
+const customName = (kind) => (picked(kind) === "custom" ? $(`${kind}FirstName`).value.trim() : picked(kind));
+
+function savePick(pick) {
+  try {
+    store.write(PICK_KEY, pick);
+  } catch {
+    warnUnsaved();
+  }
+}
+const warnUnsaved = () => set("storeNotice", "이 브라우저에 설정을 저장하지 못했습니다. 지금은 쓸 수 있지만 다음에 열면 다시 골라야 합니다.");
+
+// 저장된 데서 이어 간다. 장비가 없으면 남아 있는 마지막 선택은 쓰지 않는다.
+function resumeSetup(focus = true) {
+  myGear = loadGear();
+  gearStored = Boolean(myGear);
+  const saved = (myGear && (store.get(PICK_KEY) ?? store.get(LEGACY_PICK_KEY))) || {};
+  const keep = (items, id) => (items.some((item) => item.id === id) ? id : undefined);
+  const pick = { bean: keep(data.beans, saved.bean), temp: keep(data.temps, saved.temp), size: keep(data.sizes, saved.size) };
+  beanChoices(pick.bean);
+  for (const input of amountInputs) input.checked = input.value === pick[input.name];
+  const next = !myGear ? "gear" : !pick.bean ? "bean" : !pick.temp || !pick.size ? "amount" : "";
+  if (next !== "gear" || step !== "gear" || !focus) fillGearStep();     // 고르던 장비는 다른 탭 때문에 지우지 않는다
+  showStep(next, focus);
+}
+
+function fillGearStep() {
+  const chosen = {
+    grinder: myGear && (grinderPreset(myGear)?.grinder ?? "custom"),
+    dripper: myGear && (DRIPPERS.includes(myGear.dripper) ? myGear.dripper : "custom"),
+  };
+  for (const input of gearInputs) input.checked = input.value === chosen[input.name];
+  for (const kind of ["grinder", "dripper"]) $(`${kind}FirstName`).value = chosen[kind] === "custom" ? myGear[kind] : "";
+}
+
+function showStep(next, focus = true) {
+  step = next;
+  if ($("gearDialog").open) $("gearDialog").close();
+  if (step !== "bean" && $("beanDialog").open) $("beanDialog").close();
+  const visible = {
+    stepHead: step, stepNav: step, gearStep: step === "gear", pickers: step !== "gear",
+    editGear: !step, beanStep: step === "bean", beans: step !== "amount", beanActions: step !== "amount", addBean: !step,
+    temps: step !== "bean", sizes: step !== "bean", brewCard: !step, timeline: !step, start: !step,
+    stepBack: step !== "gear",
+  };
+  for (const [id, show] of Object.entries(visible)) $(id).hidden = !show;
+  set("stepError", "");
+  if (step) {
+    plan = null;                     // 다시 고르는 동안 이전 값으로 추출하지 못하게 한다
+    STEPS.forEach((name, i) => {
+      const item = $(`${name}Mark`);
+      item.dataset.done = i < STEPS.indexOf(step);
+      if (name === step) item.setAttribute("aria-current", "step"); else item.removeAttribute("aria-current");
+    });
+    set("stepTitle", `${STEPS.indexOf(step) + 1}단계. ${STEP_TITLES[step]}`);
+  }
+  choose();
+  if (!focus) return;
+  window.scrollTo(0, 0);
+  $(step ? "stepTitle" : "setup").focus({ preventScroll: true });
+}
+
+function renderStep() {
+  const pick = currentPick();
+  const missing = {
+    gear: !picked("grinder") ? "그라인더를 고르세요" : !customName("grinder") ? "그라인더 이름을 적으세요"
+      : !picked("dripper") ? "드리퍼를 고르세요" : !customName("dripper") ? "드리퍼 이름을 적으세요" : "",
+    bean: pick.bean ? "" : "원두를 고르세요",
+    amount: !pick.temp ? "온도를 고르세요" : !pick.size ? "분량을 고르세요" : "",
+  }[step];
+  $("stepNext").disabled = Boolean(missing);
+  set("stepNext", missing || { gear: "다음: 원두", bean: "다음: 온도와 분량", amount: "설정 완료" }[step]);
+  for (const kind of ["grinder", "dripper"]) $(`${kind}First`).hidden = picked(kind) !== "custom";
+  const bean = data.beans.find(({ id }) => id === pick.bean);
+  set("stepHint", step === "gear" ? "분쇄 값은 그라인더마다 다릅니다."
+    : [gearLabel(myGear), step === "amount" ? beanLabel(bean) : ""].filter(Boolean).join(" · "));
+  if (step === "gear") return;
+  $("exampleWarning").hidden = isC5(myGear);
+  set("exampleWarningText", `예시 원두의 분쇄 값은 ${DEFAULT_GEAR.grinder} 기준이라 ${myGear.grinder}에 맞지 않습니다. 원두 이름을 넣어 내 장비에 맞는 값을 먼저 받으세요.`);
+}
+
+function nextStep() {
+  if ($("stepNext").disabled) return;
+  if (step === "bean") return showStep("amount");
+  if (step === "amount") {
+    savePick(currentPick());
+    return showStep("");
+  }
+  let gear;
+  try {
+    gear = myGearFor(gearName(customName("grinder"), "그라인더 이름"), gearName(customName("dripper"), "드리퍼 이름"));
+  } catch (error) {
+    set("stepError", error.message);
+    return;
+  }
+  const go = (stored) => {
+    myGear = gear;
+    gearStored = stored;
+    if (stored) set("storeNotice", ""); else warnUnsaved();
+    updatePreviewGear();
+    showStep("bean");
+  };
+  return changeStorage(GEAR_KEY, () => {
+    // 이전 방문의 선택이 새로고침 뒤에 되살아나지 않게, 이번에 고른 것만 장비보다 먼저 적는다.
+    store.write(PICK_KEY, currentPick());
+    store.write(GEAR_KEY, gear);
+    go(true);
+  }, () => go(false));
+}
+
+function initSetup() {
+  const change = () => { set("stepError", ""); renderStep(); };
+  const custom = { id: "custom", name: "직접 입력" };
+  gearInputs = [
+    ...choices($("grinderFirstChoices"), "grinder", [...GRINDERS.map(({ grinder }) => ({ id: grinder, name: grinder })), custom], undefined, change),
+    ...choices($("dripperFirstChoices"), "dripper", [...DRIPPERS.map((name) => ({ id: name, name: name.replace(V60, "") })), custom], undefined, change),
+  ];
+  amountInputs = [
+    ...choices($("temps"), "temp", data.temps, undefined, pickOptions),
+    ...choices($("sizes"), "size", data.sizes.map((s) => ({ id: s.id, name: `${sizeName(s)} ${s.coffee}g` })), undefined, pickOptions),
+  ];
+  for (const id of ["grinderFirstName", "dripperFirstName"]) $(id).addEventListener("input", change);
+  $("stepNext").addEventListener("click", nextStep);
+  $("stepBack").addEventListener("click", () => showStep(STEPS[STEPS.indexOf(step) - 1]));
+  $("beanStepAdd").addEventListener("click", () => openBean());
+  $("beanStepRequest").addEventListener("click", () => {
+    const bean = data.beans.find(({ id }) => id === picked("bean"));
+    openBean(bean && beanLabel(bean));
   });
 }
 
@@ -701,6 +904,7 @@ const JSON_CANDIDATE_LIMIT = 32;
 const LEGACY_BEAN_KEY = "beans";
 const BEAN_KEY = "beans-v2";
 const PICK_KEY = "pick-v2";
+const LEGACY_PICK_KEY = "pick";
 let builtInBeans, customBeans = [];
 let draftBeans = [];
 let beansChanged = false;
@@ -873,7 +1077,7 @@ function importBeans(text) {
   if (!Array.isArray(entries) || entries.length > BEAN_LIMIT) throw new Error(`백업의 원두 목록(beans)은 ${BEAN_LIMIT}개 이하의 배열이어야 합니다.`);
   if (!entries.length) throw new Error("백업에 불러올 원두가 없습니다.");
   const known = new Set();
-  return entries.map((entry, index) => {
+  return alignGrinders(entries.map((entry, index) => {
     try {
       const validated = validateBean(entry, payload.schemaVersion), key = beanKey(validated);
       if (known.has(key)) throw new Error("같은 로스터·원두 이름·그라인더 조합이 목록에 두 번 있습니다.");
@@ -882,6 +1086,25 @@ function importBeans(text) {
     } catch (error) {
       throw new Error(entries.length > 1 ? `${index + 1}번째 원두 · ${error.message}` : error.message);
     }
+  }), known);
+}
+
+// 새로 받은 원두의 그라인더 이름을 목록 이름으로 맞춘다. 이미 저장된 원두는 고치지 않고 비교할 때만 맞춰 본다.
+// 맞추면 겹치거나 C5 Pro 범위를 벗어나는 값은 적힌 이름 그대로 두어, 읽히던 JSON과 백업이 거절되지 않게 한다.
+function alignGrinders(entries, known) {
+  return entries.map((entry) => {
+    const aligned = { ...entry, gear: { ...entry.gear, grinder: listedGrinder(entry.gear) } };
+    const key = beanKey(aligned);
+    if (key === beanKey(entry)) return aligned;
+    if (known.has(key)) return entry;
+    try {
+      validateGear(aligned.gear);
+      for (const { grind } of Object.values(aligned.settings)) validateGrind(grind, aligned.gear, "");
+    } catch {
+      return entry;
+    }
+    known.add(key);
+    return aligned;
   });
 }
 
@@ -968,13 +1191,14 @@ function beanChoices(selected) {
   $("beanChoices").replaceChildren();
   choices($("beanChoices"), "bean", data.beans.map((bean) => ({
     ...bean,
+    tag: builtInBeans.includes(bean) ? `예시 · ${DEFAULT_GEAR.grinder} 기준` : "",
     sub: builtInBeans.includes(bean) ? bean.notes : [bean.roaster, bean.gear.grinder, bean.notes].filter(Boolean).join(" · "),
   })), selected, pickOptions);
 }
 
 function refreshBeans(saved, preferred, persist = false) {
   showStoredBeans(saved);
-  beanChoices(data.beans.some(({ id }) => id === preferred) ? preferred : builtInBeans[0].id);
+  beanChoices(step || data.beans.some(({ id }) => id === preferred) ? preferred : builtInBeans[0].id);
   choose(persist);
 }
 
@@ -1019,7 +1243,9 @@ function saveDraft() {
   try {
     const saved = loadBeans(), records = saved.valid.slice();
     if (saved.blocked) throw new Error("내 원두 저장소를 읽을 수 없어 저장할 수 없습니다.");
-    const existing = new Map(records.map((entry, index) => [beanKey(entry), index]));
+    // 별칭으로 저장된 같은 원두도 찾되, 이름이 그대로 같은 것을 먼저 쓴다.
+    const existing = new Map(records.map((entry, index) => [beanKey({ ...entry, gear: { grinder: listedGrinder(entry.gear) } }), index]));
+    records.forEach((entry, index) => existing.set(beanKey(entry), index));
     const matches = draftBeans.map((entry) => existing.get(beanKey(entry)));
     const replacements = matches.filter((index) => index !== undefined).map((index) => records[index]);
     if (saved.valid.length + draftBeans.length - replacements.length > BEAN_LIMIT) {
@@ -1067,7 +1293,7 @@ function deleteSelectedBean() {
       throw new Error("다른 탭에서 이 원두가 바뀌었습니다. 다시 확인해 주세요.");
     }
     const records = saved.valid.filter(({ id }) => id !== current.id);
-    writeBeans(saved, records, builtInBeans[0].id);
+    writeBeans(saved, records, step ? undefined : builtInBeans[0].id);
     const restored = customBeans.some((entry) => beanKey(entry) === beanKey(current));
     set("beanNotice", `‘${selected.bean.name}’ 원두를 삭제했습니다.${restored ? " 보류된 같은 원두가 복원됐습니다." : ""}`);
   } catch (error) {
@@ -1301,6 +1527,11 @@ function initBeans() {
 }
 
 async function init() {
+  if (!$("stepHead")) {                                // 브라우저에 남은 옛 index.html 이 새 app.js 를 불렀다
+    $("error").textContent = "앱이 새 버전으로 바뀌었습니다. 새로고침해 주세요.";
+    $("error").hidden = false;
+    return;
+  }
   drawStatic();
   try {
     const response = await fetch("recipes.json");
@@ -1313,11 +1544,7 @@ async function init() {
   }
   initGear();
   initBeans();
-  const saved = store.get(PICK_KEY) ?? store.get("pick") ?? {};
-  const keep = (items, id) => (items.some((i) => i.id === id) ? id : items[0].id);
-  beanChoices(keep(data.beans, saved.bean));
-  choices($("temps"), "temp", data.temps, keep(data.temps, saved.temp), pickOptions);
-  choices($("sizes"), "size", data.sizes.map((s) => ({ id: s.id, name: `${sizeName(s)} ${s.coffee}g` })), keep(data.sizes, saved.size), pickOptions);
+  initSetup();
   for (const id of ["voice", "beep"]) $(id).checked = store.get(id) !== false;
   setVoice();
   $("voice").addEventListener("change", setVoice);
@@ -1337,7 +1564,7 @@ async function init() {
     keepAwake(true);                                  // 화면을 벗어나면 잠금 방지가 풀린다
     sound.ctx?.resume().catch(() => {});
   });
-  choose();
+  resumeSetup(false);
   setState("ready");
   setInterval(advance, 200);                          // 탭이 가려져 그리기가 멈춰도 안내는 계속한다
   requestAnimationFrame(loop);
