@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0d10">
+<title>V60 드립 가이드</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body data-view="setup" data-state="loading">
+
+<main class="setup" id="setup" tabindex="-1" aria-label="추출 설정">
+  <header class="head">
+    <div><h1>V60 BREW GUIDE</h1><p>핸드드립 타이머 · 음성 안내</p></div>
+    <div class="pills">
+      <label class="pill"><input type="checkbox" id="voice" checked><span>음성</span></label>
+      <label class="pill"><input type="checkbox" id="beep" checked><span>비프</span></label>
+    </div>
+  </header>
+
+  <p id="error" class="error" role="alert" hidden></p>
+
+  <div class="pickers" id="pickers">
+    <button type="button" id="editGear" class="beanButton gearButton" disabled>
+      <span><strong>내 장비</strong><small id="myGearSummary">타임모어 C5 Pro · 하리오 V60 02 플라스틱</small></span>
+      <span aria-hidden="true">›</span>
+    </button>
+    <fieldset class="beans" id="beans"><legend>원두</legend><div id="beanChoices"></div></fieldset>
+    <div class="beanActions">
+      <button type="button" id="addBean" class="beanButton" disabled>+ 원두 추가</button>
+      <button type="button" id="deleteBean" class="beanButton danger" hidden>선택한 원두 삭제</button>
+    </div>
+    <p id="beanNotice" class="beanHint" role="status"></p>
+    <p id="beanWarning" class="beanHint danger" role="status"></p>
+    <fieldset class="seg" id="temps"><legend>온도 · 분량</legend></fieldset>
+    <fieldset class="seg" id="sizes" aria-label="분량"></fieldset>
+  </div>
+
+  <section class="card" aria-label="준비 설정">
+    <div class="hero">
+      <div><p class="key" id="grindHeading">타임모어 C5 Pro 다이얼</p><p class="dial"><b id="sDial"></b> <span id="sClicks"></span></p></div>
+      <div><p class="key">물 온도</p><p class="temp" id="sTemp"></p></div>
+    </div>
+    <div class="gearWarning" id="gearMismatch" hidden>
+      <p id="gearMismatchText" role="status"></p>
+      <button type="button" id="requestGearBean" class="beanButton" hidden>내 장비 값 받기</button>
+    </div>
+    <dl class="metrics">
+      <div><dt>원두</dt><dd id="sCoffee"></dd></div>
+      <div><dt>물</dt><dd id="sWater"></dd></div>
+      <div id="iceBox"><dt>서버 얼음</dt><dd id="sIce"></dd></div>
+      <div><dt>목표 종료</dt><dd id="sFinish"></dd></div>
+    </dl>
+  </section>
+
+  <details class="timeline">
+    <summary><span id="memo"></span><b>타임라인</b></summary>
+    <table>
+      <thead><tr><th>시간</th><th>할 일</th><th class="num">붓기</th><th class="num">누적</th><th class="num">유속</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </details>
+
+  <button type="button" id="start" class="cta" disabled>▶&#xFE0E; 추출 시작하기</button>
+  <p class="note" id="note" role="status"></p>
+</main>
+
+<dialog class="beanDialog" id="gearDialog" aria-labelledby="gearTitle">
+  <header class="beanDialogHead">
+    <h2 id="gearTitle">내 장비</h2>
+    <button type="button" id="closeGear" class="beanButton">닫기</button>
+  </header>
+  <form class="beanDialogBody" id="gearForm">
+    <div class="beanBlock">
+      <label for="grinderChoice">그라인더</label>
+      <select id="grinderChoice" autofocus></select>
+      <div class="beanBlock" id="customGrinder" hidden>
+        <label for="grinderName">그라인더 이름 (필수)</label>
+        <input type="text" id="grinderName" maxlength="80" disabled>
+      </div>
+    </div>
+    <div class="beanBlock">
+      <label for="dripperChoice">드리퍼</label>
+      <select id="dripperChoice"></select>
+      <div class="beanBlock" id="customDripper" hidden>
+        <label for="dripperName">드리퍼 이름 (필수)</label>
+        <input type="text" id="dripperName" maxlength="80" disabled>
+        <p class="beanHint">붓는 순서는 V60 02 기준입니다.</p>
+      </div>
+    </div>
+    <button type="submit" class="beanButton beanSave" id="saveGear">저장</button>
+    <p id="gearError" class="beanHint danger" role="alert"></p>
+  </form>
+</dialog>
+
+<dialog class="beanDialog" id="beanDialog" aria-labelledby="beanTitle">
+  <header class="beanDialogHead">
+    <h2 id="beanTitle">내 원두 추가</h2>
+    <button type="button" id="closeBean" class="beanButton" autofocus>닫기</button>
+  </header>
+  <div class="beanDialogBody">
+    <div class="beanBlock">
+      <label for="beanSubject">원두 이름 또는 상품 주소</label>
+      <input type="text" id="beanSubject" maxlength="2048" aria-describedby="promptHelp">
+      <p id="promptHelp" class="beanHint">복사한 프롬프트를 Claude, ChatGPT, Gemini 등에 붙여넣으세요.</p>
+      <button type="button" id="copyPrompt" class="beanButton">프롬프트 복사</button>
+      <p id="promptNotice" class="beanHint" role="status"></p>
+    </div>
+    <div class="beanBlock">
+      <label for="beanJson">원두 JSON 또는 백업 JSON</label>
+      <textarea id="beanJson" rows="4" spellcheck="false" placeholder="AI 답변이나 백업을 여기에 붙여넣으세요"></textarea>
+      <div class="beanActions">
+        <button type="button" id="validateBean" class="beanButton">검증 및 미리보기</button>
+        <button type="button" id="copyBackup" class="beanButton">내 원두 전체 복사</button>
+        <button type="button" id="copyDamagedBeans" class="beanButton" hidden>손상된 저장 원문 복사</button>
+        <button type="button" id="copyDeferredBeans" class="beanButton" hidden>보류된 항목 포함 원문 복사</button>
+        <button type="button" id="cleanDamagedBeans" class="beanButton danger" hidden>손상된 저장값 정리</button>
+      </div>
+      <p id="beanError" class="beanHint danger" role="alert"></p>
+      <button type="button" id="copyBeanError" class="beanButton" hidden>검증 오류 복사</button>
+    </div>
+    <p id="copyNotice" class="beanHint" role="status"></p>
+    <div id="manualCopy" class="beanBlock" hidden>
+      <label for="copyText">아래 내용을 직접 선택해 복사하세요</label>
+      <textarea id="copyText" rows="5" readonly></textarea>
+    </div>
+    <section id="beanPreview" class="beanBlock" aria-labelledby="previewTitle" hidden>
+      <h3 id="previewTitle" tabindex="-1">저장 미리보기</h3>
+      <p class="beanHint">‘공식’ 표기도 AI가 작성한 값입니다. 저장 전에 로스터의 자료와 대조해 주세요.</p>
+      <p id="previewGearWarning" class="beanHint danger" role="status"></p>
+      <div id="previewList"></div>
+      <button type="button" id="saveBeans" class="beanButton beanSave">저장</button>
+      <p id="saveBeanError" class="beanHint danger" role="alert"></p>
+    </section>
+  </div>
+</dialog>
+
+<main class="brew" id="brew" tabindex="-1" aria-label="추출 화면">
+  <header class="bar">
+    <button type="button" id="back" class="chip-button">← 설정</button>
+    <p class="context"><i id="wakeDot" role="img" aria-label="화면 꺼짐 방지 켜짐" hidden></i><span id="context"></span></p>
+    <div class="pills">
+      <button type="button" id="mute" class="chip-button" aria-label="음성 안내" aria-pressed="true">🔊</button>
+      <button type="button" id="speed" class="chip-button">1x</button>
+    </div>
+  </header>
+  <p class="brew-note" id="brewNote" role="status"></p>
+
+  <div class="cockpit">
+    <div class="banner" id="now">
+      <p class="state" id="nowState"></p>
+      <h2 id="nowTitle" aria-live="polite"></h2>
+      <p class="next" id="nowNext"></p>
+    </div>
+
+    <div class="dripper">
+      <svg class="stage" id="stage" viewBox="30 20 320 320" role="img" aria-label="위에서 본 하리오 V60과 물줄기 위치">
+        <defs>
+          <radialGradient id="gBody" cx="45%" cy="40%" r="60%"><stop offset="0" stop-color="#374151"/><stop offset=".7" stop-color="#1f242b"/><stop offset="1" stop-color="#111317"/></radialGradient>
+          <radialGradient id="gPaper" cx="50%" cy="50%" r="55%"><stop offset="0" stop-color="#d9d6cf"/><stop offset=".6" stop-color="#e9e7e2"/><stop offset="1" stop-color="#f4f3f0"/></radialGradient>
+          <radialGradient id="gBed" cx="50%" cy="50%" r="55%"><stop offset="0" stop-color="#4a2c18"/><stop offset=".7" stop-color="#6b3e22"/><stop offset="1" stop-color="#85502d"/></radialGradient>
+          <radialGradient id="gSlurry" cx="50%" cy="50%" r="55%"><stop offset="0" stop-color="#9a5c30" stop-opacity=".72"/><stop offset=".75" stop-color="#6e3f1d" stop-opacity=".58"/><stop offset="1" stop-color="#472611" stop-opacity=".32"/></radialGradient>
+          <radialGradient id="gWater" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#e0f2fe" stop-opacity=".98"/><stop offset=".45" stop-color="#38bdf8" stop-opacity=".75"/><stop offset="1" stop-color="#0284c7" stop-opacity="0"/></radialGradient>
+        </defs>
+        <path d="M304 162C338 162 344 168 344 180C344 192 338 198 304 198Z" fill="#1b1f25" stroke="#4b5563" stroke-width="2"/>
+        <ellipse cx="328" cy="180" rx="7" ry="9" class="hole"/>
+        <circle cx="180" cy="180" r="140" fill="url(#gBody)" stroke="#4b5563" stroke-width="2"/>
+        <circle cx="180" cy="180" r="133" fill="none" stroke="#4b5563" stroke-opacity=".55"/>
+        <circle cx="180" cy="180" r="127" fill="url(#gPaper)" stroke="#d6d3cd" stroke-width="1.5"/>
+        <path d="M180 180L90 90A127 127 0 0 1 112 73Z" fill="#dcdad4" fill-opacity=".7" stroke="#b9bfc7" stroke-dasharray="3 2"/>
+        <g id="ribs" stroke="#7f8a99" stroke-width="1.6" fill="none" opacity=".45"></g>
+        <circle cx="180" cy="180" r="98" fill="url(#gBed)"/>
+        <g id="grounds" opacity=".55"></g>
+        <circle id="slurry" cx="180" cy="180" r="30" fill="url(#gSlurry)" opacity="0"/>
+        <g id="foam" opacity="0"></g>
+        <circle cx="180" cy="180" r="112.5" fill="none" stroke="#ef4444" stroke-width="27" stroke-opacity=".14"/>
+        <circle cx="180" cy="180" r="98" fill="none" stroke="#ef4444" stroke-width="2" stroke-dasharray="6 4"/>
+        <text x="180" y="75" text-anchor="middle" class="ban">종이 벽면 붓기 금지</text>
+        <circle id="zone" cx="180" cy="180" r="80" fill="none" stroke="#7dd3fc" stroke-width="1.6" stroke-dasharray="4 4"/>
+        <path id="guide" fill="none" stroke="#7dd3fc" stroke-width="1.5" stroke-dasharray="2 5" opacity=".5"/>
+        <path id="trail" fill="none" stroke="#38bdf8" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <g id="hit" opacity="0">
+          <circle id="ripple" r="14" fill="none" stroke="#7dd3fc" stroke-width="2"/>
+          <circle r="12" fill="url(#gWater)"/><circle r="4.2" fill="#fff" stroke="#0284c7" stroke-width="1.5"/>
+        </g>
+        <g id="kettle" opacity="0">
+          <path d="M4 2C24 14 46 34 68 58L56 68C36 44 18 24 0 8Z" fill="#181b20" stroke="#6b7280" stroke-width="1.4"/>
+          <circle cx="88" cy="88" r="36" fill="#14171c" stroke="#6b7280" stroke-width="1.8"/>
+          <circle cx="88" cy="88" r="10" fill="#272b33" stroke="#6b7280"/>
+          <circle cx="1" cy="3" r="3.5" fill="#38bdf8" stroke="#e0f2fe"/>
+        </g>
+        <g id="count" class="count" visibility="hidden">
+          <circle cx="180" cy="180" r="62"/>
+          <text id="countNum" x="180" y="205" text-anchor="middle"></text>
+        </g>
+        <g id="wait" class="wait" visibility="hidden">
+          <circle cx="180" cy="180" r="58"/>
+          <text id="waitNum" x="180" y="186" text-anchor="middle"></text>
+          <text id="waitLabel" x="180" y="209" text-anchor="middle" class="wait-label"></text>
+        </g>
+      </svg>
+    </div>
+
+    <section class="hud" aria-label="저울 목표 눈금">
+      <div class="hud-row">
+        <div><small>타이머</small><b class="timer" id="dTime">0:00</b></div>
+        <div><small>유속</small><b class="flow"><span id="dFlow">0.0</span><i>g/s</i></b></div>
+        <div><small>목표 누적 무게</small><b class="weight"><span id="dWeight">0</span><i>g</i></b></div>
+      </div>
+      <p class="target" id="dTarget"></p>
+      <div class="progress"><i id="bar"></i></div>
+    </section>
+
+    <ol class="strip" id="strip" aria-label="추출 단계"></ol>
+
+    <div class="actions">
+      <button type="button" id="mainAction" class="primary">일시정지</button>
+      <button type="button" id="reset">초기화</button>
+    </div>
+  </div>
+</main>
+</body>
+</html>

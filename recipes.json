@@ -1,0 +1,176 @@
+{
+  "sizes": [
+    {"id": "small", "name": "소량 1잔", "coffee": 16},
+    {"id": "regular", "name": "1잔", "coffee": 20},
+    {"id": "double", "name": "2잔", "coffee": 30}
+  ],
+  "temps": [
+    {"id": "hot", "name": "HOT"},
+    {"id": "iced", "name": "ICED"}
+  ],
+  "beans": [
+    {
+      "id": "christmas",
+      "name": "크리스마스 블렌드",
+      "roaster": "빈브라더스",
+      "roast": "미디엄",
+      "notes": "라즈베리, 블랙 체리, 초콜릿",
+      "settings": {
+        "small_hot": {"temp": "92", "dial": "9.1", "clicks": 28, "finish": 160, "window": [145, 170], "basis": "목표"},
+        "small_iced": {"temp": "93", "dial": "7.1", "clicks": 22, "finish": 120, "window": [105, 135], "basis": "목표"},
+        "regular_hot": {"temp": "92~93", "dial": "9.2", "clicks": 29, "finish": 170, "window": [155, 185], "basis": "공식"},
+        "regular_iced": {"temp": "93", "dial": "7.2", "clicks": 23, "finish": 130, "window": [115, 145], "basis": "공식"},
+        "double_hot": {"temp": "93", "dial": "12.0", "clicks": 36, "finish": 195, "window": [180, 210], "basis": "목표"},
+        "double_iced": {"temp": "93", "dial": "9.0", "clicks": 27, "finish": 155, "window": [140, 170], "basis": "목표"}
+      }
+    },
+    {
+      "id": "blacksuit",
+      "name": "블랙수트",
+      "roaster": "빈브라더스",
+      "roast": "미디엄 다크",
+      "notes": "다크초콜릿, 견과류, 묵직한 단맛",
+      "settings": {
+        "small_hot": {"temp": "93", "dial": "8.2", "clicks": 26, "finish": 170, "window": [155, 180], "basis": "목표"},
+        "small_iced": {"temp": "93", "dial": "6.2", "clicks": 20, "finish": 125, "window": [110, 140], "basis": "목표"},
+        "regular_hot": {"temp": "93", "dial": "9.0", "clicks": 27, "finish": 180, "window": [165, 195], "basis": "공식"},
+        "regular_iced": {"temp": "93", "dial": "7.0", "clicks": 21, "finish": 135, "window": [120, 150], "basis": "공식"},
+        "double_hot": {"temp": "93", "dial": "11.1", "clicks": 34, "finish": 205, "window": [190, 220], "basis": "목표"},
+        "double_iced": {"temp": "93", "dial": "8.2", "clicks": 26, "finish": 160, "window": [145, 175], "basis": "목표"}
+      }
+    }
+  ],
+  "profiles": {
+    "small_hot": {
+      "coffee": 16,
+      "water": 240,
+      "ice": 0,
+      "flow": 4.5,
+      "finishClip": "finish_hot",
+      "steps": [
+        {"kind": "pour", "phase": "bloom", "start": 0, "end": 10, "clip": "bloom_45", "label": "뜸들이기", "to": 45},
+        {"kind": "rest", "phase": "bloom", "start": 10, "end": 30, "clip": "rest_20", "label": "쉬기", "prep": "prep_p1_150"},
+        {"kind": "pour", "phase": "p1", "start": 30, "end": 53, "clip": "p1_150", "label": "1차 붓기", "to": 150},
+        {"kind": "rest", "phase": "p1", "start": 53, "end": 85, "clip": "rest_32", "label": "쉬기", "prep": "prep_p2_240"},
+        {"kind": "pour", "phase": "p2", "start": 85, "end": 105, "clip": "p2_240", "label": "2차 붓기", "to": 240},
+        {"kind": "drain", "phase": "p2", "start": 105, "end": null, "clip": "pour_done", "label": "물 빠짐 대기"}
+      ]
+    },
+    "small_iced": {
+      "coffee": 16,
+      "water": 160,
+      "ice": 45,
+      "flow": 4.5,
+      "finishClip": "finish_iced",
+      "steps": [
+        {"kind": "pour", "phase": "bloom", "start": 0, "end": 10, "clip": "bloom_45", "label": "뜸들이기", "to": 45},
+        {"kind": "rest", "phase": "bloom", "start": 10, "end": 30, "clip": "rest_20", "label": "쉬기", "prep": "prep_p1_110"},
+        {"kind": "pour", "phase": "p1", "start": 30, "end": 45, "clip": "p1_110", "label": "1차 붓기", "to": 110},
+        {"kind": "rest", "phase": "p1", "start": 45, "end": 70, "clip": "rest_25", "label": "쉬기", "prep": "prep_p2_160"},
+        {"kind": "pour", "phase": "p2", "start": 70, "end": 82, "clip": "p2_160", "label": "2차 붓기", "to": 160},
+        {"kind": "drain", "phase": "p2", "start": 82, "end": null, "clip": "pour_done", "label": "물 빠짐 대기"}
+      ]
+    },
+    "regular_hot": {
+      "coffee": 20,
+      "water": 320,
+      "ice": 0,
+      "flow": 5.0,
+      "finishClip": "finish_hot",
+      "steps": [
+        {"kind": "pour", "phase": "bloom", "start": 0, "end": 12, "clip": "bloom_60", "label": "뜸들이기", "to": 60},
+        {"kind": "rest", "phase": "bloom", "start": 12, "end": 30, "clip": "rest_18", "label": "쉬기", "prep": "prep_p1_200"},
+        {"kind": "pour", "phase": "p1", "start": 30, "end": 60, "clip": "p1_200", "label": "1차 붓기", "to": 200},
+        {"kind": "rest", "phase": "p1", "start": 60, "end": 95, "clip": "rest_35", "label": "쉬기", "prep": "prep_p2_320"},
+        {"kind": "pour", "phase": "p2", "start": 95, "end": 120, "clip": "p2_320", "label": "2차 붓기", "to": 320},
+        {"kind": "drain", "phase": "p2", "start": 120, "end": null, "clip": "pour_done", "label": "물 빠짐 대기"}
+      ]
+    },
+    "regular_iced": {
+      "coffee": 20,
+      "water": 200,
+      "ice": 55,
+      "flow": 4.7,
+      "finishClip": "finish_iced",
+      "steps": [
+        {"kind": "pour", "phase": "bloom", "start": 0, "end": 12, "clip": "bloom_60", "label": "뜸들이기", "to": 60},
+        {"kind": "rest", "phase": "bloom", "start": 12, "end": 30, "clip": "rest_18", "label": "쉬기", "prep": "prep_p1_140"},
+        {"kind": "pour", "phase": "p1", "start": 30, "end": 47, "clip": "p1_140", "label": "1차 붓기", "to": 140},
+        {"kind": "rest", "phase": "p1", "start": 47, "end": 75, "clip": "rest_28", "label": "쉬기", "prep": "prep_p2_200"},
+        {"kind": "pour", "phase": "p2", "start": 75, "end": 88, "clip": "p2_200", "label": "2차 붓기", "to": 200},
+        {"kind": "drain", "phase": "p2", "start": 88, "end": null, "clip": "pour_done", "label": "물 빠짐 대기"}
+      ]
+    },
+    "double_hot": {
+      "coffee": 30,
+      "water": 480,
+      "ice": 0,
+      "flow": 5.5,
+      "finishClip": "finish_hot",
+      "steps": [
+        {"kind": "pour", "phase": "bloom", "start": 0, "end": 16, "clip": "bloom_80", "label": "뜸들이기", "to": 80},
+        {"kind": "rest", "phase": "bloom", "start": 16, "end": 30, "clip": "rest_14", "label": "쉬기", "prep": "prep_p1_280"},
+        {"kind": "pour", "phase": "p1", "start": 30, "end": 65, "clip": "p1_280", "label": "1차 붓기", "to": 280},
+        {"kind": "rest", "phase": "p1", "start": 65, "end": 105, "clip": "rest_40", "label": "쉬기", "prep": "prep_p2_480"},
+        {"kind": "pour", "phase": "p2", "start": 105, "end": 140, "clip": "p2_480", "label": "2차 붓기", "to": 480},
+        {"kind": "drain", "phase": "p2", "start": 140, "end": null, "clip": "pour_done", "label": "물 빠짐 대기"}
+      ]
+    },
+    "double_iced": {
+      "coffee": 30,
+      "water": 300,
+      "ice": 100,
+      "flow": 5.0,
+      "finishClip": "finish_iced",
+      "steps": [
+        {"kind": "pour", "phase": "bloom", "start": 0, "end": 16, "clip": "bloom_80", "label": "뜸들이기", "to": 80},
+        {"kind": "rest", "phase": "bloom", "start": 16, "end": 30, "clip": "rest_14", "label": "쉬기", "prep": "prep_p1_190"},
+        {"kind": "pour", "phase": "p1", "start": 30, "end": 52, "clip": "p1_190", "label": "1차 붓기", "to": 190},
+        {"kind": "rest", "phase": "p1", "start": 52, "end": 80, "clip": "rest_28", "label": "쉬기", "prep": "prep_p2_300"},
+        {"kind": "pour", "phase": "p2", "start": 80, "end": 102, "clip": "p2_300", "label": "2차 붓기", "to": 300},
+        {"kind": "drain", "phase": "p2", "start": 102, "end": null, "clip": "pour_done", "label": "물 빠짐 대기"}
+      ]
+    }
+  },
+  "voice": {
+    "countdown": "저울 준비. 셋, 둘, 하나.",
+    "bloom_45": "뜸들이기 시작! 넓게 45그램.",
+    "rest_20": "스톱! 20초 쉽니다.",
+    "prep_p1_150": "5초 뒤 1차 붓기, 150그램까지.",
+    "p1_150": "1차 붓기 시작! 중간 나선, 150그램.",
+    "rest_32": "스톱! 32초 쉽니다.",
+    "prep_p2_240": "5초 뒤 2차 붓기, 240그램까지.",
+    "p2_240": "2차 붓기 시작! 중앙 집중, 240그램.",
+    "prep_p1_110": "5초 뒤 1차 붓기, 110그램까지.",
+    "p1_110": "1차 붓기 시작! 중간 나선, 110그램.",
+    "rest_25": "스톱! 25초 쉽니다.",
+    "prep_p2_160": "5초 뒤 2차 붓기, 160그램까지.",
+    "p2_160": "2차 붓기 시작! 중앙 집중, 160그램.",
+    "bloom_60": "뜸들이기 시작! 넓게 60그램.",
+    "rest_18": "스톱! 18초 쉽니다.",
+    "prep_p1_200": "5초 뒤 1차 붓기, 200그램까지.",
+    "p1_200": "1차 붓기 시작! 중간 나선, 200그램.",
+    "rest_35": "스톱! 35초 쉽니다.",
+    "prep_p2_320": "5초 뒤 2차 붓기, 320그램까지.",
+    "p2_320": "2차 붓기 시작! 중앙 집중, 320그램.",
+    "prep_p1_140": "5초 뒤 1차 붓기, 140그램까지.",
+    "p1_140": "1차 붓기 시작! 중간 나선, 140그램.",
+    "rest_28": "스톱! 28초 쉽니다.",
+    "prep_p2_200": "5초 뒤 2차 붓기, 200그램까지.",
+    "p2_200": "2차 붓기 시작! 중앙 집중, 200그램.",
+    "bloom_80": "뜸들이기 시작! 넓게 80그램.",
+    "rest_14": "스톱! 14초 쉽니다.",
+    "prep_p1_280": "5초 뒤 1차 붓기, 280그램까지.",
+    "p1_280": "1차 붓기 시작! 중간 나선, 280그램.",
+    "rest_40": "스톱! 40초 쉽니다.",
+    "prep_p2_480": "5초 뒤 2차 붓기, 480그램까지.",
+    "p2_480": "2차 붓기 시작! 중앙 집중, 480그램.",
+    "prep_p1_190": "5초 뒤 1차 붓기, 190그램까지.",
+    "p1_190": "1차 붓기 시작! 중간 나선, 190그램.",
+    "prep_p2_300": "5초 뒤 2차 붓기, 300그램까지.",
+    "p2_300": "2차 붓기 시작! 중앙 집중, 300그램.",
+    "pour_done": "붓기 끝! 물 빠짐 기다립니다.",
+    "finish_hot": "추출 완료! 드리퍼를 치워 주세요.",
+    "finish_iced": "추출 완료! 서버를 흔들어 급랭 후 얼음컵에 옮겨 주세요."
+  }
+}
