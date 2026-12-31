@@ -536,7 +536,7 @@ function render() {
   $("stage").setAttribute("aria-label", drawn ? "위에서 본 하리오 V60과 물줄기 위치" : "총 물 중 지금까지 부은 양");
   if (!drawn) {
     $("plainArc").setAttribute("stroke-dashoffset", (100 - (weight / profile.water) * 100).toFixed(2));
-    $("plainNow").setAttribute("visibility", pouring || done || state === "ready" ? "visible" : "hidden");
+    $("plainNow").setAttribute("visibility", pouring || done || state === "ready" ? "inherit" : "hidden");
     set("plainNum", `${pouring ? step.to : done ? profile.water : steps[0].to}g`);
     set("plainLabel", pouring ? "까지 붓기" : done ? "추출 완료" : "첫 붓기");
     return;
