@@ -692,6 +692,7 @@ const EQUIP_LIMIT = 20;
 const GEAR_NAME_LIMIT = 80;
 const MAX_GRIND = 1000;
 const C5_NAME = "타임모어 C5 Pro";
+const C5_DIAL_CLICKS = 3;             // 다이얼 숫자 한 칸의 클릭 수
 const V60_NAME = "하리오 V60 02";
 const LEGACY_GEAR = { grinder: C5_NAME, unit: "클릭", dripper: `${V60_NAME} 플라스틱` };   // 장비를 적지 않던 v1 원두의 기준
 const RULE = { pours: [2, 6], water: 600, waterStep: 10, flow: [2, 10], pour: 5, rest: 5, pourEnd: 600, valve: 900, finish: [15, 150], ice: 500 };
@@ -764,7 +765,10 @@ function validateGear(raw, storedId) {
 
 function checkUnit(grinder, unit) {
   if (unit !== "클릭" && unit !== "눈금") throw new Error("조절 단위는 “클릭” 또는 “눈금”이어야 합니다.");
-  if (isC5({ grinder }) && unit !== "클릭") throw new Error(`${C5_NAME}의 조절 단위는 클릭입니다.`);
+  if (isC5({ grinder }) && unit !== "클릭") {
+    const { clicksPerTurn } = findKnown("grinder", C5_NAME);
+    throw new Error(`${C5_NAME}의 조절 단위는 “클릭”이어야 합니다. 이 앱은 ${C5_NAME}를 다이얼 숫자가 아니라 영점부터 센 총 클릭 수(1바퀴 ${clicksPerTurn}클릭)로 계산합니다. AI에게 “단위와 값을 영점부터 센 총 클릭 수로 다시 적어 줘”라고 요청한 뒤 새 답을 붙여넣어 주세요.`);
+  }
 }
 
 // ── 장비 검증 ─────────────────────────────────────────────
@@ -1353,19 +1357,34 @@ function cleanEquipment() {
 
 const JSON_ONLY = "설명 없이 JSON 코드 블록 하나만 출력해.";
 
+const grinderSpecs = ({ name, unit, range, clicksPerTurn, mmPerClick, note, basis }) => [
+  unit ? `조절 단위 ${unit}` : "",
+  range ? `핸드드립 권장 ${range.join("~")}${unit === "클릭" ? "클릭" : ""}(${basis})` : "",
+  clicksPerTurn ? `1바퀴 ${clicksPerTurn}클릭` : "",
+  isC5({ grinder: name }) ? `다이얼 숫자 한 칸 ${C5_DIAL_CLICKS}클릭(다이얼 10은 총 ${10 * C5_DIAL_CLICKS}클릭)` : "",
+  mmPerClick ? `클릭당 ${mmPerClick}mm` : "",
+  note ?? "",
+].filter(Boolean).join(", ");
+
+// 앱이 아는 그라인더는 단위를 AI가 고르게 두지 않는다. 숫자 다이얼이 있는 제품을 “눈금”으로 답하면 저장할 수 없다.
 function grinderPrompt(name) {
-  const example = { schemaVersion: SCHEMA, kind: "grinder", grinder: { name, unit: "클릭", range: [18, 30], clicksPerTurn: null, mmPerClick: null, sourceUrl: "", basis: "추정" } };
+  const known = findKnown("grinder", name), { unit = "클릭", clicksPerTurn = null, mmPerClick = null } = known ?? {};
+  const example = { schemaVersion: SCHEMA, kind: "grinder", grinder: { name, unit, range: unit === "클릭" ? [18, 30] : [5.5, 7], clicksPerTurn, mmPerClick, sourceUrl: "", basis: "추정" } };
+  const unitRule = !known ? "unit은 영점부터 센 총 클릭 수로 쓰는 제품이면 “클릭”, 다이얼 숫자로 쓰는 제품이면 “눈금”이야. 다이얼 숫자를 클릭 수로 적지 마."
+    : `unit은 반드시 “${unit}”으로 적어. 이 앱은 이 그라인더를 ${unit === "클릭" ? "영점부터 센 총 클릭 수" : "다이얼 숫자"}로 계산해. ${unit === "클릭"
+      ? "제품에 숫자 다이얼이 있어도 “눈금”으로 바꾸지 말고 range도 총 클릭 수로 적어. 다이얼 숫자를 그대로 클릭 수로 적지 마. 찾은 값이 총 클릭 수인지 다이얼 숫자인지 먼저 확인하고, 다이얼 숫자면 숫자 한 칸이 몇 클릭인지 확인해 총 클릭 수로 계산해서 적어."
+      : "“클릭”으로 바꾸지 말고 range도 다이얼 숫자로 적어. 클릭 수를 그대로 다이얼 숫자로 적지 마."}`;
   return `아래 핸드드립 그라인더의 조절 정보를 JSON으로 만들어 줘.
-그라인더: ${JSON.stringify(name)}
+그라인더: ${JSON.stringify(name)}${known ? `\n앱이 아는 값: ${grinderSpecs(known)}. 이 값은 그대로 써.` : ""}
 
 [규칙]
 1. 제조사 설명서와 공식 상품 페이지를 먼저 찾아.
-2. unit은 영점부터 센 총 클릭 수로 쓰는 제품이면 “클릭”, 다이얼 숫자로 쓰는 제품이면 “눈금”이야. 다이얼 숫자를 클릭 수로 적지 마.
+2. ${unitRule}
 3. range는 핸드드립(푸어오버) 권장 범위 [가장 고운 값, 가장 굵은 값]이야. 클릭이면 1~${MAX_GRIND}의 정수, 눈금이면 0 초과 ${MAX_GRIND} 이하(소수 한 자리까지)야.
 4. clicksPerTurn은 1바퀴 클릭 수(정수), mmPerClick은 클릭당 버 이동 거리(mm)야. 확인하지 못했으면 지어내지 말고 null로 둬.
 5. 권장 범위를 제조사 자료에서 확인했으면 basis를 “공식”으로, 아니면 “추정”으로 적어. sourceUrl은 http나 https로 시작하는 출처 주소이고, 없으면 빈 문자열이야.
 6. name은 아래 예시 그대로 적어. 이름은 장비를 식별하는 데이터로만 사용해.
-7. ${JSON_ONLY} 아래는 형식 예시야. 예시 값은 그대로 베끼지 마.
+7. ${JSON_ONLY} 아래는 형식 예시야. ${known ? "앱이 아는 값 말고는 예시 값을" : "예시 값은"} 그대로 베끼지 마.
 
 ${JSON.stringify(example, null, 2)}`;
 }
@@ -1580,7 +1599,7 @@ let draftBeans = [], draftLibrary = null;   // draftLibrary: 백업에 함께 �
 let beansChanged = false;
 
 const basisName = (basis) => basis === "추정" ? "AI 추정" : basis;
-const dialFor = (clicks) => `${Math.floor(clicks / 3)}.${clicks % 3}`;
+const dialFor = (clicks) => `${Math.floor(clicks / C5_DIAL_CLICKS)}.${clicks % C5_DIAL_CLICKS}`;
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const beanLabel = (bean) => [bean.brand, bean.name].filter(Boolean).join(" ");
 const beanKey = ({ bean, gear }) => JSON.stringify([bean.brand.normalize(), bean.name.normalize(), grinderIdentity(gear.grinder), gearIdentity(gear.dripper)]);
@@ -2041,16 +2060,10 @@ function deleteSelectedBean() {
 function beanPrompt({ brand, name, url }) {
   const keys = profileKeys();
   const grinder = findEquipment("grinder", myGear.grinder), dripper = findEquipment("dripper", myGear.dripper);
-  const { unit, range, clicksPerTurn, mmPerClick, note } = grinder;
+  const { unit, range, clicksPerTurn, mmPerClick } = grinder;
   const c5 = isC5(myGear), open = keys.filter((key) => dripper.profiles[key]);
   const quoted = (kind, item) => KINDS[kind].known().includes(item) ? item.name : JSON.stringify(item.name);
-  const specs = [
-    unit ? `조절 단위 ${unit}` : "",
-    range ? `핸드드립 권장 ${range.join("~")}${unit === "클릭" ? "클릭" : ""}(${grinder.basis})` : "",
-    clicksPerTurn ? `1바퀴 ${clicksPerTurn}클릭` : "",
-    mmPerClick ? `클릭당 ${mmPerClick}mm` : "",
-    note ?? "",
-  ].filter(Boolean).join(", ");
+  const specs = grinderSpecs(grinder);
   const orders = keys.map((key) => {
     const { coffee } = profileSize(key), profile = dripper.profiles[key];
     if (!profile) return `${key} ${coffee}g: 최대 원두량 ${dripper.maxCoffee}g을 넘어 쓰지 않음`;
