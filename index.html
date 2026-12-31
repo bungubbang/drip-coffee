@@ -5,16 +5,16 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0c0d10">
-<title>V60 드립 가이드</title>
+<title>드립 커피 가이드</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=550a574f">
-<script src="app.js?v=eaaea4fd" defer></script>
+<link rel="stylesheet" href="style.css?v=b92e0767">
+<script src="app.js?v=ec9555a1" defer></script>
 </head>
 <body data-view="setup" data-state="loading">
 
 <main class="setup" id="setup" tabindex="-1" aria-label="추출 설정">
   <header class="head">
-    <div><h1>V60 BREW GUIDE</h1><p>핸드드립 타이머 · 음성 안내</p></div>
+    <div><h1>DRIP COFFEE GUIDE</h1><p>핸드드립 타이머 · 음성 안내</p></div>
     <div class="pills">
       <label class="pill"><input type="checkbox" id="voice" checked><span>음성</span></label>
       <label class="pill"><input type="checkbox" id="beep" checked><span>비프</span></label>
@@ -84,6 +84,10 @@
       <p id="gearMismatchText" role="status"></p>
       <button type="button" id="requestGearBean" class="beanButton">내 장비 값 받기</button>
     </div>
+    <div class="gearWarning" id="orderBorrowed" hidden>
+      <p id="orderBorrowedText" role="status"></p>
+      <button type="button" id="requestOrder" class="beanButton">이 드리퍼의 순서 AI로 받기</button>
+    </div>
     <dl class="metrics">
       <div><dt>원두</dt><dd id="sCoffee"></dd></div>
       <div><dt>물</dt><dd id="sWater"></dd></div>
@@ -101,13 +105,17 @@
     <p id="beanTip" class="beanHint tip"></p>
   </details>
 
-  <button type="button" id="start" class="cta" disabled hidden>▶&#xFE0E; 추출 시작하기</button>
   <p id="stepError" class="beanHint danger" role="alert"></p>
-  <div class="stepNav" id="stepNav" hidden>
-    <button type="button" id="stepBack" class="beanButton">← 이전</button>
-    <button type="button" id="stepNext" class="cta" disabled></button>
-  </div>
   <p class="note" id="note" role="status"></p>
+  <div class="dock">
+    <p class="more" id="more" aria-hidden="true" hidden>↓ 아래에 내용이 더 있습니다</p>
+    <button type="button" id="start" class="cta" disabled hidden>▶&#xFE0E; 추출 시작하기</button>
+    <div class="stepNav" id="stepNav" hidden>
+      <button type="button" id="stepBack" class="beanButton">← 이전</button>
+      <button type="button" id="stepNext" class="cta" disabled></button>
+    </div>
+  </div>
+  <i class="setupEnd" id="setupEnd" aria-hidden="true"></i>
 </main>
 
 <dialog class="beanDialog" id="gearDialog" aria-labelledby="gearTitle">
@@ -221,6 +229,7 @@
       <button type="button" id="speed" class="chip-button">1x</button>
     </div>
   </header>
+  <p class="brew-note" id="orderNote"></p>
   <p class="brew-note" id="brewNote" role="status"></p>
 
   <div class="cockpit">

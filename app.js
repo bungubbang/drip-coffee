@@ -169,8 +169,10 @@ const sound = {
       if (this.silent) { this.silent = false; notes(); }
       if (turn !== this.turn || !fits()) window.speechSynthesis.cancel();
     };
+    talk.onend = () => { if (this.talk === talk) this.talk = null; };
     talk.onerror = ({ error }) => {
       answered = true;
+      talk.onend();
       if (error !== "canceled" && error !== "interrupted") fail();
     };
     setTimeout(() => { if (!answered && turn === this.turn && state === "running") fail(); }, NUMBER_TIME * 1000);
@@ -199,7 +201,15 @@ const sound = {
     this.turn++;                                           // 이어서 말하려던 숫자도 버린다
     try { this.playing?.stop(); } catch { /* 이미 끝난 소리 */ }
     this.playing = null;
+    this.talk = null;
     window.speechSynthesis?.cancel();
+  },
+  // 말하던 폰 음성만 끊는다. MP3 는 끝까지 나오고, 이어질 숫자는 그때의 배속으로 시간이 남는지 다시 본다.
+  hush() {
+    if (!this.talk) return;
+    this.turn++;
+    this.talk = null;
+    window.speechSynthesis.cancel();
   },
   tick(last) {
     if (!$("beep").checked || this.ctx?.state !== "running") return;
@@ -865,9 +875,19 @@ function validateProfile(raw, key, { immersion, style }) {
 }
 
 // 원두에 함께 저장하는 붓는 순서. style 은 내장 V60 02 순서에만 붙는다. 10g 단위가 아닌 45g 과 나선 안내를 쓰기 때문이다.
+// 저장값과 백업의 style 은 순서가 내장 V60 02 와 똑같을 때만 믿고, 아니면 붙여넣은 드리퍼처럼 검증한다.
 function validateOrder(raw, trusted = false) {
+  if (trusted && isObject(raw) && raw.style === "v60") {
+    try {
+      const order = readOrder(raw, "v60");
+      if (JSON.stringify(order.profiles) === JSON.stringify(v60Order().profiles)) return order;
+    } catch { /* 아래에서 일반 드리퍼로 다시 읽어 오류를 알린다 */ }
+  }
+  return readOrder(raw);
+}
+
+function readOrder(raw, style) {
   if (!isObject(raw) || !isObject(raw.profiles)) throw new Error("드리퍼의 붓는 순서(profiles)가 필요합니다.");
-  const style = trusted && raw.style === "v60" ? "v60" : undefined;
   const smallest = data.sizes[0].coffee;
   const [method, maxCoffee] = collect([
     () => { if (raw.method !== "필터식" && raw.method !== "담금식") throw new Error("드리퍼 방식(method)은 “필터식” 또는 “담금식”이어야 합니다."); return raw.method; },
@@ -1010,12 +1030,15 @@ function gearPicked() {
   if (step === "gear") renderStep();
 }
 
+// 직접 입력에서 옮긴 드리퍼와 그 원두는 이름과 달리 하리오 V60 02 순서를 쓴다.
+const borrowsV60 = (name, order) => order?.style === "v60" && !sameName("dripper", name, V60_NAME);
 const sameOrder = (bean) => JSON.stringify(bean.order) === JSON.stringify(orderOf(findEquipment("dripper", myGear.dripper)));
 
 function renderGear(bean, setting) {
   const { gear } = bean, c5 = isC5(gear), dripper = listedName("dripper", gear.dripper);
   const grinderMismatch = !matchesMyGrinder(gear), dripperMismatch = !matchesMyDripper(gear);
   const orderMismatch = !dripperMismatch && !sameOrder(bean);
+  const borrowed = borrowsV60(gear.dripper, bean.order), mineBorrowed = borrowsV60(myGear.dripper, findEquipment("dripper", myGear.dripper));
   set("myGearSummary", gearLabel(myGear));
   set("grindHeading", `${gear.grinder} ${c5 ? "다이얼" : "분쇄도"}`);
   value("sDial", c5 ? setting.dial : grindLabel(gear.unit, setting.grind));
@@ -1024,9 +1047,14 @@ function renderGear(bean, setting) {
   $("gearMismatch").hidden = !grinderMismatch && !dripperMismatch && !orderMismatch;
   set("gearMismatchText", [
     grinderMismatch ? `${gear.grinder} 기준 값입니다.` : "",
-    dripperMismatch ? `붓는 순서와 종료 시간은 ${dripper} 기준입니다.` : "",
+    dripperMismatch ? `${borrowed ? "" : "붓는 순서와 "}종료 시간은 ${dripper} 기준입니다.` : "",
     orderMismatch ? `이 원두는 추가할 때의 붓는 순서로 추출합니다. 지금 ${dripper} 순서와 다릅니다.` : "",
   ].filter(Boolean).join(" "));
+  $("orderBorrowed").hidden = !borrowed && !mineBorrowed;
+  set("orderBorrowedText", borrowed ? `하리오 V60 02 순서로 추출합니다. ${dripper}에 맞춘 순서가 아닙니다.`
+    : mineBorrowed ? `내 드리퍼(${myGear.dripper})에는 하리오 V60 02 순서가 저장돼 있습니다.` : "");
+  $("requestOrder").hidden = !mineBorrowed;
+  set("orderNote", borrowed ? "하리오 V60 02 순서" : "");
   updatePreviewGear();
 }
 
@@ -1119,13 +1147,13 @@ function refreshLibrary() {
 let equipKind = "grinder";           // 지금 추가하는 장비 종류
 let draftEquipment = null;
 
-function openEquipment(kind) {
+function openEquipment(kind, name = "") {
   equipKind = kind;
   const { label } = KINDS[kind];
   set("equipTitle", `${label} 추가`);
   set("equipNameLabel", `${label} 이름 (필수)`);
   set("equipJsonLabel", `${label} JSON`);
-  $("equipName").value = "";
+  $("equipName").value = name;
   $("equipJson").value = "";
   clearEquipment();
   showEquipmentDamage();
@@ -1353,6 +1381,7 @@ const EQUIP_PROMPT = { grinder: grinderPrompt, dripper: dripperPrompt };
 
 function initGear() {
   // 예시 드리퍼도 붙여넣은 것과 같은 검증을 거쳐 같은 모양으로 만든다.
+  data.drippers = data.drippers.map((item) => ({ ...item, ...readOrder(item, item.style) }));   // 저장된 V60 02 순서와 비교할 기준이 된다
   data.drippers = data.drippers.map((item) => ({ aliases: item.aliases, ...validateDripper(item, true) }));
   library = loadLibrary();
   $("editGear").addEventListener("click", openGear);
@@ -1393,6 +1422,7 @@ function initGear() {
     if (library.raw !== null) return copyText(EQUIP_COPY, library.raw, "equipCopyNotice", "손상된 장비 원문을 복사했습니다.");
   });
   $("requestGearBean").addEventListener("click", () => openBean(plan.bean));
+  $("requestOrder").addEventListener("click", () => openEquipment("dripper", myGear.dripper));
   window.addEventListener("storage", (event) => {
     if ([`coffee-${GEAR_KEY}`, `coffee-${EQUIP_KEY}`, null].includes(event.key) || (step && event.key === `coffee-${PICK_KEY}`)) syncGear();
   });
@@ -2262,6 +2292,7 @@ async function init() {
   $("beep").addEventListener("change", () => store.set("beep", $("beep").checked));
   $("mute").addEventListener("click", () => { $("voice").checked = !$("voice").checked; setVoice(); });
   $("speed").addEventListener("click", () => {
+    sound.hush();
     advance();
     setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]);
   });
@@ -2275,6 +2306,10 @@ async function init() {
     keepAwake(true);                                  // 화면을 벗어나면 잠금 방지가 풀린다
     sound.ctx?.resume().catch(() => {});
   });
+  // 화면 끝이 보이지 않는 동안 아래에 내용이 더 있다고 알린다
+  if (window.IntersectionObserver) {
+    new IntersectionObserver((seen) => { $("more").hidden = seen.at(-1).isIntersecting; }, { rootMargin: "0px 0px 8px 0px" }).observe($("setupEnd"));
+  }
   resumeSetup(false);
   setState("ready");
   setInterval(advance, 200);                          // 탭이 가려져 그리기가 멈춰도 안내는 계속한다

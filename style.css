@@ -29,7 +29,7 @@ body[data-view=setup] .brew,body[data-view=brew] .setup{display:none}
 .pill:has(:checked) span::after{content:" ON"}
 
 /* ── 설정 화면 ── */
-.setup{display:flex;flex-direction:column;gap:16px;max-width:520px;margin:auto;padding:calc(14px + env(safe-area-inset-top)) 17px calc(18px + env(safe-area-inset-bottom))}
+.setup{display:flex;flex-direction:column;gap:16px;max-width:520px;margin:auto;padding:calc(14px + env(safe-area-inset-top)) 17px 0}
 .head{display:flex;align-items:center;justify-content:space-between;gap:10px}
 h1{font-size:18px;font-weight:800;letter-spacing:.02em;line-height:1.25;white-space:nowrap}
 .head p{font-size:11px;color:var(--soft);overflow-wrap:anywhere}
@@ -81,9 +81,9 @@ h1{font-size:18px;font-weight:800;letter-spacing:.02em;line-height:1.25;white-sp
 .beans .sub{color:#d1d5db;font-weight:650}
 .seg label:has(:disabled){cursor:default}
 .seg label:has([data-off=true]){color:#6b7280;text-decoration:line-through}
-.stepNav{position:sticky;bottom:calc(12px + env(safe-area-inset-bottom));display:flex;gap:8px}
+.stepNav{display:flex;gap:8px}
 .stepNav .beanButton{flex:none;min-height:56px;border-radius:16px}
-.stepNav .cta{position:static;flex:1;min-width:0}
+.stepNav .cta{flex:1;min-width:0}
 .stepNav .cta:disabled{filter:none;background:#2a2d37;color:#d1d5db}
 .resetBlock{padding-top:12px;border-top:1px solid var(--line)}
 
@@ -117,11 +117,17 @@ tr[data-kind=pour] td:nth-child(2){color:var(--water)}
 tr[data-kind=rest],tr[data-kind=drain]{color:var(--soft)}
 tr[data-kind=done]{color:var(--done)}
 
-.cta{position:sticky;bottom:calc(12px + env(safe-area-inset-bottom));min-height:56px;border-radius:16px;background:linear-gradient(135deg,#f0b36a,#d68838);color:#12100e;font-size:17px;font-weight:800;box-shadow:0 8px 22px rgba(0,0,0,.45)}
+/* 아래 고정 버튼. 뒤로 지나가는 내용은 위쪽에서 흐려지고, 끝까지 내리면 버튼 위에 모두 보인다 */
+.dock{position:sticky;bottom:0;z-index:1;display:grid;margin:-10px -17px 0;padding:30px 17px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 26px);pointer-events:none}
+.dock>*{pointer-events:auto}
+.dock .more{position:absolute;top:7px;left:50%;transform:translateX(-50%);padding:1px 10px;border-radius:999px;background:#2a2d37;color:#d1d5db;font-size:12px;white-space:nowrap;pointer-events:none}
+.setupEnd{height:1px;margin-top:-17px}
+.setup :is(button,input,summary){scroll-margin-bottom:110px}
+.dock button{scroll-margin:0}
+.cta{min-height:56px;border-radius:16px;background:linear-gradient(135deg,#f0b36a,#d68838);color:#12100e;font-size:17px;font-weight:800;box-shadow:0 8px 22px rgba(0,0,0,.45)}
 .cta:disabled{opacity:1;filter:saturate(.4) brightness(.6)}
 @media (max-height:720px){
   .setup:has(.gearWarning:not([hidden])){gap:12px}
-  .setup:has(.gearWarning:not([hidden])) .cta{position:static}
 }
 .note{font-size:12px;color:var(--soft);text-align:center}
 .note:empty{display:none}
@@ -244,7 +250,9 @@ tr[data-kind=done]{color:var(--done)}
 }
 @media(orientation:landscape) and (max-height:520px){
   .cockpit{gap:7px 20px;grid-template-rows:0 auto auto auto auto 0}
-  .brew{gap:0;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+  .brew{position:relative;gap:0;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+  #orderNote{position:absolute;top:calc(21px + env(safe-area-inset-top));left:calc(100px + env(safe-area-inset-left))}   /* 높이가 모자라 "← 설정" 옆에 둔다 */
+  .brew:has(#orderNote:not(:empty)) .context{padding-left:112px}
   .dripper{width:min(44vw,76dvh)}
   .actions button{min-height:46px}.hud{padding:6px 14px 10px}
 }
