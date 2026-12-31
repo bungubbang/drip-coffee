@@ -204,8 +204,7 @@ tr[data-kind=done]{color:var(--done)}
 .count text{font:800 72px var(--mono);fill:#fff}
 .wait circle{fill:var(--bg);fill-opacity:.78;stroke:var(--amber-hi);stroke-width:2}
 .wait text{font:800 38px var(--mono);letter-spacing:-.04em;fill:var(--amber-hi)}
-.plain text{font:800 60px var(--mono);letter-spacing:-.04em;fill:#fff}
-.plain .wait-label,.wait .wait-label{font:600 13px -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;letter-spacing:0;fill:#d1d5db}
+.wait .wait-label{font:600 13px -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;letter-spacing:0;fill:#d1d5db}
 
 .hud{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:18px;background:var(--card);padding:11px 16px 15px}
 .hud-row{display:grid;grid-template-columns:1.2fr .85fr 1.1fr;gap:6px}

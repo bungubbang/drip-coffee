@@ -10,8 +10,8 @@
 <link rel="icon" href="icons/favicon.svg?v=80b7fdff" sizes="any" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=54d98236">
 <link rel="manifest" href="manifest.webmanifest?v=3d3871bf">
-<link rel="stylesheet" href="style.css?v=cc13f1a4">
-<script src="app.js?v=90866cb6" defer></script>
+<link rel="stylesheet" href="style.css?v=feb60b11">
+<script src="app.js?v=a3390d1f" defer></script>
 </head>
 <body data-view="setup" data-state="loading">
 
@@ -261,6 +261,17 @@
         <path d="M180 180L90 90A127 127 0 0 1 112 73Z" fill="#dcdad4" fill-opacity=".7" stroke="#b9bfc7" stroke-dasharray="3 2"/>
         <g id="ribs" stroke="#7f8a99" stroke-width="1.6" fill="none" opacity=".45"></g>
         <circle cx="180" cy="180" r="98" fill="url(#gBed)"/>
+        </g>
+        <g id="artWave" visibility="hidden">
+        <path d="M304 162C338 162 344 168 344 180C344 192 338 198 304 198Z" fill="#1b1f25" stroke="#4b5563" stroke-width="2"/>
+        <ellipse cx="328" cy="180" rx="7" ry="9" class="hole"/>
+        <circle cx="180" cy="180" r="140" fill="url(#gBody)" stroke="#4b5563" stroke-width="2"/>
+        <circle cx="180" cy="180" r="133" fill="none" stroke="#4b5563" stroke-opacity=".55"/>
+        <path id="wavePaper" fill="url(#gPaper)" stroke="#d6d3cd" stroke-width="1.5"/>
+        <g id="pleats"></g>
+        <path id="waveBed" fill="url(#gBed)"/>
+        <rect x="116" y="60" width="128" height="20" rx="10" fill="#f4f3f0" fill-opacity=".88"/>
+        </g>
         <g id="grounds" opacity=".55"></g>
         <circle id="slurry" cx="180" cy="180" r="30" fill="url(#gSlurry)" opacity="0"/>
         <g id="foam" opacity="0"></g>
@@ -279,15 +290,6 @@
           <circle cx="88" cy="88" r="36" fill="#14171c" stroke="#6b7280" stroke-width="1.8"/>
           <circle cx="88" cy="88" r="10" fill="#272b33" stroke="#6b7280"/>
           <circle cx="1" cy="3" r="3.5" fill="#38bdf8" stroke="#e0f2fe"/>
-        </g>
-        </g>
-        <g id="artPlain" class="plain" visibility="hidden">
-          <circle cx="180" cy="180" r="132" fill="none" stroke="#2a2d37" stroke-width="16"/>
-          <circle id="plainArc" cx="180" cy="180" r="132" fill="none" stroke="#38bdf8" stroke-width="16" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" transform="rotate(-90 180 180)"/>
-          <g id="plainNow">
-            <text id="plainNum" x="180" y="192" text-anchor="middle"></text>
-            <text id="plainLabel" x="180" y="226" text-anchor="middle" class="wait-label"></text>
-          </g>
         </g>
         <g id="count" class="count" visibility="hidden">
           <circle cx="180" cy="180" r="62"/>

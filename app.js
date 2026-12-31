@@ -398,30 +398,52 @@ function notes() {
 
 // ── 그리기 ────────────────────────────────────────────────
 
-const PHASE = {   // 붓는 범위와 나선 모양
+// 붓는 범위와 나선 모양. 3차부터 5차까지는 2차와 같은 길로 붓는다.
+const later = (phase) => (phase === "bloom" || phase === "p1" ? phase : "p2");
+const CONE = {
   bloom: { zone: 80, turns: 0.208, radius: (u) => (u < 0.8 ? 10 + (u / 0.8) * 70 : 80 - ((u - 0.8) / 0.2) * 56) },
   p1: { zone: 72, turns: 0.15, radius: (u) => 16 + (0.5 - 0.5 * Math.cos(u * Math.PI * 4)) * 56 },
   p2: { zone: 58, turns: 0.16, radius: (u) => 10 + (0.5 - 0.5 * Math.cos(u * Math.PI * 4)) * 48 },
 };
+const FLAT = {   // 칼리타 웨이브: 벽을 피해 평평한 바닥을 고르게 도는 원
+  bloom: { zone: 74, turns: 0.208, radius: (u) => 10 + Math.sqrt(u) * 60 },
+  pour: { zone: 68, turns: 0.17, radius: (u) => 22 + (0.5 - 0.5 * Math.cos(u * Math.PI * 2)) * 42 },
+};
+const isWave = (name) => /칼리타|kalita/i.test(name.normalize()) && /웨이브|wave/i.test(name.normalize());
+const shapeOf = ({ phase }, wave) => (wave ? FLAT[phase] ?? FLAT.pour : CONE[later(phase)]);
+const turnsOf = (step, shape) => Math.max(1.5, shape.turns * (step.end - step.start));   // 짧게 부어도 한 바퀴 반은 돈다
 const lerp = (a, b, u) => a + (b - a) * u;
 
-function spout(step, t) {
-  const length = step.end - step.start, u = (t - step.start) / length, shape = PHASE[step.phase];
-  const angle = -Math.PI / 2 + u * Math.PI * 2 * shape.turns * length, r = shape.radius(u);
+function spout(step, t, wave) {
+  const u = (t - step.start) / (step.end - step.start), shape = shapeOf(step, wave);
+  const angle = -Math.PI / 2 + u * Math.PI * 2 * turnsOf(step, shape), r = shape.radius(u);
   return [C + r * Math.cos(angle), C + r * Math.sin(angle)];
 }
-function path(step, from, to) {
+function path(step, from, to, wave) {
   if (to - from < 0.05) return "";
+  const count = Math.max(90, Math.ceil(turnsOf(step, shapeOf(step, wave)) * 16));   // 오래 부어 여러 바퀴를 돌아도 각지지 않게 한다
   let d = "";
-  for (let i = 0; i <= 90; i++) d += (i ? "L" : "M") + spout(step, lerp(from, to, i / 90)).map((v) => v.toFixed(1)).join(" ");
+  for (let i = 0; i <= count; i++) d += (i ? "L" : "M") + spout(step, lerp(from, to, i / count), wave).map((v) => v.toFixed(1)).join(" ");
   return d;
 }
-function liquid(step, u) {   // [수면 반지름, 수면 진하기, 거품 진하기]
+
+const POOL = {   // [수면 반지름, 수면 진하기, 거품 진하기]: 붓기 시작, 다 부었을 때, 쉬고 난 뒤
+  bloom: [[30, 0.3, 0], [84, 0.75, 0.7], [58, 0.4, 0.7]],
+  p1: [[60, 0.45, 0.55], [94, 0.9, 0.35], [50, 0.4, 0.2]],
+  p2: [[50, 0.4, 0.2], [92, 0.9, 0.2], [50, 0.4, 0.2]],
+};
+function liquid(step, u, wave, { valveOpen, water }) {
   if (!step) return [30, 0, 0];
-  const pour = step.kind === "pour", first = step.phase === "bloom";
-  if (first) return pour ? [30 + u * 54, 0.3 + u * 0.45, u * 0.7] : [84 - u * 26, 0.75 - u * 0.35, 0.7 + Math.sin(u * Math.PI) * 0.25];
-  if (step.phase === "p1") return pour ? [60 + u * 34, 0.45 + u * 0.45, 0.55 - u * 0.2] : [94 - u * 44, 0.9 - u * 0.5, 0.35 - u * 0.15];
-  return pour ? [50 + u * 42, 0.4 + u * 0.5, 0.2] : [92 * (1 - u * 0.85), 0.9 * (1 - u), 0.2 * (1 - u)];
+  const { kind, phase, from, to } = step, mix = (a, b) => a.map((v, i) => lerp(v, b[i], u));
+  let [start, full, left] = POOL[later(phase)];
+  if (valveOpen) {   // 밸브를 닫은 동안에는 부은 만큼 차오르고 줄지 않는다
+    const level = (weight) => [30 + (weight / water) * 62, 0.3 + (weight / water) * 0.6, weight ? 0.45 : 0];
+    [start, full, left] = [level(from), level(to), level(to)];
+  }
+  const pool = kind === "pour" ? mix(start, full) : kind === "drain" ? mix(full, [full[0] * 0.15, 0, 0]) : mix(full, left);
+  if (kind === "rest" && phase === "bloom") pool[2] += Math.sin(u * Math.PI) * 0.25;   // 뜸 들이는 동안 부풀어 오른다
+  if (wave) pool[0] = kind === "pour" && phase === "bloom" ? lerp(30, 92, u) : 92;     // 평평한 바닥에서는 가운데로 모이지 않고 고르게 줄어든다
+  return pool;
 }
 
 function drawStatic() {
@@ -434,6 +456,16 @@ function drawStatic() {
   for (let i = 0; i < 12; i++) {
     const a = (i * Math.PI) / 6;
     svg($("ribs"), "path", { d: `M${at(22, a)}Q${at(76, a + 0.22)} ${at(125, a + 0.52)}` });
+  }
+  // 칼리타 웨이브 필터: 물결 주름 20개
+  const PLEATS = 20;
+  const ripple = (r, depth) => `M${Array.from({ length: 240 }, (_, i) => at(r + depth * Math.cos((i / 240) * Math.PI * 2 * PLEATS), (i / 240) * Math.PI * 2)).join("L")}Z`;
+  $("wavePaper").setAttribute("d", ripple(123, 5));
+  $("waveBed").setAttribute("d", ripple(95, 3));
+  for (let i = 0; i < PLEATS; i++) {
+    const a = ((i + 0.5) * Math.PI * 2) / PLEATS;
+    svg($("pleats"), "path", { d: `M${at(90, a - 0.05)}L${at(119, a - 0.085)}L${at(118, a)}L${at(119, a + 0.085)}L${at(90, a + 0.05)}Z`, fill: "#b9b5ac", "fill-opacity": 0.42 });
+    svg($("pleats"), "path", { d: `M${at(90, a)}L${at(118, a)}`, stroke: "#7f8a99", "stroke-width": 1, opacity: 0.7 });
   }
   let seed = 42;
   const rand = () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
@@ -529,19 +561,12 @@ function render() {
     set("waitLabel", { drain: "종료까지", steep: "밸브 열기까지" }[step.kind] ?? "남은 쉬는 시간");
   }
 
-  // 붓는 자리 그림은 하리오 V60 02 에만 맞는다. 다른 드리퍼에는 모양 없이 물의 양만 보여 준다.
-  const drawn = sameName("dripper", plan.bean.gear.dripper, V60_NAME) && plan.bean.order.style === "v60";
-  $("artV60").setAttribute("visibility", drawn ? "visible" : "hidden");
-  $("artPlain").setAttribute("visibility", drawn ? "hidden" : "visible");
-  $("stage").setAttribute("aria-label", drawn ? "위에서 본 하리오 V60과 물줄기 위치" : "총 물 중 지금까지 부은 양");
-  if (!drawn) {
-    $("plainArc").setAttribute("stroke-dashoffset", (100 - (weight / profile.water) * 100).toFixed(2));
-    $("plainNow").setAttribute("visibility", pouring || done || state === "ready" ? "inherit" : "hidden");
-    set("plainNum", `${pouring ? step.to : done ? profile.water : steps[0].to}g`);
-    set("plainLabel", pouring ? "까지 붓기" : done ? "추출 완료" : "첫 붓기");
-    return;
-  }
-  const [r, water, foam] = liquid(step, u);
+  // 칼리타 웨이브만 전용 그림을 쓰고, 나머지는 모두 하리오 V60 그림을 쓴다. 물과 주전자는 두 그림이 함께 쓴다.
+  const { dripper } = plan.bean.gear, wave = isWave(dripper);
+  $("artV60").setAttribute("visibility", wave ? "hidden" : "visible");
+  $("artWave").setAttribute("visibility", wave ? "visible" : "hidden");
+  $("stage").setAttribute("aria-label", `위에서 본 ${wave ? "칼리타 웨이브와" : sameName("dripper", dripper, V60_NAME) ? "하리오 V60과" : "드리퍼와"} 물줄기 위치`);
+  const [r, water, foam] = liquid(step, u, wave, profile);
   $("slurry").setAttribute("r", r.toFixed(1));
   $("slurry").setAttribute("opacity", water.toFixed(2));
   $("foam").setAttribute("opacity", foam.toFixed(2));
@@ -549,14 +574,14 @@ function render() {
   $("zone").setAttribute("opacity", shown ? 0.9 : 0);
   if (render.shown !== shown) {
     render.shown = shown;
-    $("guide").setAttribute("d", shown ? path(shown, shown.start, shown.end) : "");
-    if (shown) $("zone").setAttribute("r", PHASE[shown.phase].zone);
+    $("guide").setAttribute("d", shown ? path(shown, shown.start, shown.end, wave) : "");
+    if (shown) $("zone").setAttribute("r", shapeOf(shown, wave).zone);
   }
   $("hit").setAttribute("opacity", pouring ? 1 : 0);
-  $("trail").setAttribute("d", pouring ? path(step, Math.max(step.start, time - 8), time) : "");
+  $("trail").setAttribute("d", pouring ? path(step, Math.max(step.start, time - 8), time, wave) : "");
   $("kettle").setAttribute("opacity", pouring ? 1 : 0);
   if (pouring) {
-    const move = `translate(${spout(step, time).map((v) => v.toFixed(1)).join(" ")})`;
+    const move = `translate(${spout(step, time, wave).map((v) => v.toFixed(1)).join(" ")})`;
     $("hit").setAttribute("transform", move);
     $("kettle").setAttribute("transform", move);
     const pulse = (time * 1.8) % 1;
