@@ -720,7 +720,22 @@ const matchesMyGrinder = (gear) => sameName("grinder", gear.grinder, myGear.grin
 const matchesMyDripper = (gear) => sameName("dripper", gear.dripper, myGear.dripper);
 const gearLabel = ({ grinder, dripper }) => `${grinder} · ${listedName("dripper", dripper)}`;
 const grindLabel = (unit, grind) => unit === "클릭" ? `${grind}클릭` : `눈금 ${grind.toFixed(1)}`;
+const turnsNote = (turns) => turns ? ` (${turns})` : "";
 const myGearFor = (grinder, dripper) => ({ grinder, unit: findEquipment("grinder", grinder)?.unit ?? undefined, dripper });
+
+// 클릭을 바퀴 수로 바꾼 표시. 1바퀴 클릭 수를 모르거나 1바퀴 미만이면 빈 문자열이다. C5 Pro는 다이얼로 읽으므로 뺀다.
+// 줄이 바뀌어도 "3바퀴 + 30클릭"이 갈라지지 않게 줄바꿈 없는 공백을 쓴다.
+function turnsLabel(grinder, unit, grind) {
+  const perTurn = grinder?.clicksPerTurn;
+  if (unit !== "클릭" || grinder?.unit !== "클릭" || !perTurn || grind < perTurn || isC5({ grinder: listedName("grinder", grinder.name) })) return "";
+  const rest = grind % perTurn;
+  return `${Math.floor(grind / perTurn)}바퀴${rest ? `\u00a0+\u00a0${rest}클릭` : ""}`;
+}
+
+function rangeTurns(item) {
+  const turns = (item.range ?? []).map((grind) => turnsLabel(item, item.unit, grind));
+  return turns.some(Boolean) ? turns.map((text, i) => text || grindLabel(item.unit, item.range[i])).join(" ~ ") : "";
+}
 
 function cleanName(value) {
   return typeof value === "string" ? value.replace(/[\p{Cc}\p{Cf}]/gu, "") : value;
@@ -1012,7 +1027,7 @@ function equipmentDetail(kind, item) {
 
 function gearChoices(chosen = { grinder: picked("grinder"), dripper: picked("dripper") }) {
   for (const [kind, { list, examples }] of Object.entries(KINDS)) {
-    const parent = $(`${kind}Choices`), item = (tag) => (found) => ({ id: found.name, name: found.name, sub: equipmentDetail(kind, found), tag });
+    const parent = $(`${kind}Choices`), item = (tag) => (found) => ({ id: found.name, name: found.name, sub: equipmentDetail(kind, found), detail: kind === "grinder" ? rangeTurns(found) : "", tag });
     parent.replaceChildren();
     choices(parent, kind, [...examples().map(item("예시")), ...library[list].map(item("추가함"))], chosen[kind], gearPicked);
   }
@@ -1042,8 +1057,10 @@ function renderGear(bean, setting) {
   set("myGearSummary", gearLabel(myGear));
   set("grindHeading", `${gear.grinder} ${c5 ? "다이얼" : "분쇄도"}`);
   value("sDial", c5 ? setting.dial : grindLabel(gear.unit, setting.grind));
-  value("sClicks", c5 ? `${setting.grind}클릭` : "");
-  $("sClicks").hidden = !c5;
+  const turns = turnsLabel(findEquipment("grinder", gear.grinder), gear.unit, setting.grind);
+  value("sClicks", c5 ? `${setting.grind}클릭` : turns && `(${turns})`);
+  $("sClicks").className = c5 ? "" : "turns";
+  $("sClicks").hidden = !c5 && !turns;
   $("gearMismatch").hidden = !grinderMismatch && !dripperMismatch && !orderMismatch;
   set("gearMismatchText", [
     grinderMismatch ? `${gear.grinder} 기준 값입니다.` : "",
@@ -1208,7 +1225,10 @@ function table(parent, label, heads, rows) {
   for (const [first, ...cells] of rows) {
     const row = body.insertRow();
     appendBeanText(row, "th", first).scope = "row";
-    for (const text of cells) appendBeanText(row, "td", text);
+    for (const cell of cells) {
+      const [text, small] = [cell].flat(), node = appendBeanText(row, "td", text);
+      if (small) appendBeanText(node, "small", small);
+    }
   }
   parent.append(node);
 }
@@ -1222,7 +1242,7 @@ function equipmentCard(parent, kind, item) {
   if (kind === "grinder") {
     const facts = [
       `조절 단위: ${item.unit ?? "모름"}`,
-      item.range ? `핸드드립 권장 범위: ${item.range.map((grind) => grindLabel(item.unit, grind)).join(" ~ ")}` : "",
+      item.range ? `핸드드립 권장 범위: ${item.range.map((grind) => grindLabel(item.unit, grind) + turnsNote(turnsLabel(item, item.unit, grind))).join(" ~ ")}` : "",
       `1바퀴 클릭 수: ${item.clicksPerTurn ?? "모름"}`,
       `클릭당 거리: ${item.mmPerClick ? `${item.mmPerClick}mm` : "모름"}`,
     ];
@@ -2138,17 +2158,20 @@ function previewBeans() {
     if (details.length) appendBeanText(card, "p", details.join(" · "));
     if (bean.tip) appendBeanText(card, "p", bean.tip);
     const grinder = findEquipment("grinder", bean.gear.grinder);
+    // 백업에 함께 든 그라인더는 아직 저장 전이라 미리보기 목록에서 먼저 찾는다.
+    const turnsGrinder = draftLibrary?.grinders.find(({ name }) => sameName("grinder", name, bean.gear.grinder)) ?? grinder;
+    const turns = (grind) => turnsLabel(turnsGrinder, bean.gear.unit, grind);
     // 추가한 그라인더는 다이얼 숫자를 클릭 수로 적은 실수만 잡도록 권장 범위의 절반을 쓴다.
     const floor = grinder?.unit !== bean.gear.unit ? 0 : grinder.minWarning ?? (grinder.range ? grinder.range[0] / 2 : 0);
     if (Object.values(bean.settings).some((item) => item && item.grind < floor)) {
       appendBeanText(card, "p", bean.gear.unit === "클릭"
-        ? `${Math.ceil(floor)}클릭 미만은 핸드드립에 너무 고울 수 있습니다. 영점부터 센 총 클릭 수인지 확인해 주세요.`
+        ? `${Math.ceil(floor)}클릭${turnsNote(turns(Math.ceil(floor)))} 미만은 핸드드립에 너무 고울 수 있습니다. 영점부터 센 총 클릭 수인지 확인해 주세요.`
         : `눈금 ${floor.toFixed(1)} 미만은 핸드드립에 너무 고울 수 있습니다. 다이얼 숫자가 맞는지 확인해 주세요.`).className = "danger";
     }
     link(card, bean.sourceUrl);
     table(card, `${bean.name} 추출 설정`, ["분량", "온도", ...(c5 ? ["클릭", "다이얼"] : [bean.gear.unit]), "종료", "근거"],
       Object.entries(bean.settings).filter(([, item]) => item).map(([key, item]) => [
-        profileName(key), `${item.temp}℃`, ...(c5 ? [item.grind, item.dial] : [grindLabel(bean.gear.unit, item.grind)]), mmss(item.finish), basisName(item.basis),
+        profileName(key), `${item.temp}℃`, ...(c5 ? [item.grind, item.dial] : [[grindLabel(bean.gear.unit, item.grind), turns(item.grind)]]), mmss(item.finish), basisName(item.basis),
       ]));
     const skipped = data.sizes.filter(({ id }) => !sizeFits(bean, id)).map(({ coffee }) => `${coffee}g`);
     if (skipped.length) appendBeanText(card, "p", `${skipped.join(", ")}은 드리퍼의 최대 원두량 ${bean.order.maxCoffee}g을 넘어 쓰지 않습니다.`);
