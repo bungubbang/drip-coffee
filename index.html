@@ -10,8 +10,8 @@
 <link rel="icon" href="icons/favicon.svg?v=80b7fdff" sizes="any" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=54d98236">
 <link rel="manifest" href="manifest.webmanifest?v=3d3871bf">
-<link rel="stylesheet" href="style.css?v=feb60b11">
-<script src="app.js?v=a3390d1f" defer></script>
+<link rel="stylesheet" href="style.css?v=90c8055a">
+<script src="app.js?v=126e1ab3" defer></script>
 </head>
 <body data-view="setup" data-state="loading">
 
@@ -25,6 +25,10 @@
   </header>
 
   <p id="error" class="error" role="alert" hidden></p>
+  <nav class="beanActions journalNav" aria-label="추출 기록">
+    <button type="button" id="openEspresso" class="beanButton" disabled>에스프레소</button>
+    <button type="button" id="openJournal" class="beanButton" disabled>원두 날짜 · 기록</button>
+  </nav>
 
   <div class="stepHead" id="stepHead" hidden>
     <ol class="steps" aria-label="처음 설정 단계">
@@ -82,6 +86,14 @@
     <div class="hero">
       <div><p class="key" id="grindHeading"></p><p class="dial"><b id="sDial"></b> <span id="sClicks"></span></p></div>
       <div><p class="key">물 온도</p><p class="temp" id="sTemp"></p></div>
+    </div>
+    <div class="journalInset">
+      <p id="dripAge" class="beanHint"></p>
+      <p id="dripAdvice" class="beanHint" aria-live="polite"></p>
+      <div class="beanActions">
+        <button type="button" id="applyDrip" class="beanButton" hidden></button>
+        <button type="button" id="undoDrip" class="beanButton" hidden>레시피 값으로 되돌리기</button>
+      </div>
     </div>
     <div class="gearWarning" id="gearMismatch" hidden>
       <p id="gearMismatchText" role="status"></p>
@@ -199,7 +211,7 @@
       <textarea id="beanJson" rows="4" spellcheck="false" placeholder="AI 답변이나 백업을 여기에 붙여넣으세요"></textarea>
       <div class="beanActions">
         <button type="button" id="validateBean" class="beanButton">검증 및 미리보기</button>
-        <button type="button" id="copyBackup" class="beanButton">내 원두와 장비 전체 복사</button>
+        <button type="button" id="copyBackup" class="beanButton">전체 백업 복사</button>
         <button type="button" id="copyDamagedBeans" class="beanButton" hidden>손상된 저장 원문 복사</button>
         <button type="button" id="copyDeferredBeans" class="beanButton" hidden>보류된 항목 포함 원문 복사</button>
         <button type="button" id="cleanDamagedBeans" class="beanButton danger" hidden>손상된 저장값 정리</button>
@@ -223,6 +235,102 @@
   </div>
 </dialog>
 
+<dialog class="beanDialog journalDialog" id="journalDialog" aria-labelledby="journalTitle">
+  <header class="beanDialogHead">
+    <h2 id="journalTitle">원두 날짜와 기록</h2>
+    <button type="button" id="closeJournal" class="beanButton" autofocus>닫기</button>
+  </header>
+  <div class="beanDialogBody">
+    <label for="journalBean">원두</label>
+    <select id="journalBean"></select>
+    <div class="beanBlock" id="bagEditor">
+      <label for="roastDate">볶은 날짜</label>
+      <input id="roastDate" type="date">
+      <p id="journalAge" class="beanHint"></p>
+      <div class="beanActions">
+        <button type="button" id="saveRoast" class="beanButton">날짜 저장</button>
+        <button type="button" id="newBag" class="beanButton">새 봉투</button>
+      </div>
+      <p class="beanHint">새 봉투를 열면 이전 봉투의 기록도 남아요.</p>
+    </div>
+    <p id="journalStatus" class="beanHint" role="status"></p>
+    <div id="shotHistory"></div>
+  </div>
+</dialog>
+
+<dialog class="beanDialog journalDialog" id="dripDialog" aria-labelledby="dripTitle">
+  <header class="beanDialogHead">
+    <h2 id="dripTitle">핸드드립 기록</h2>
+    <button type="button" id="closeDrip" class="beanButton">닫기</button>
+  </header>
+  <form id="dripForm" class="beanDialogBody">
+    <p id="dripRecordFor" class="beanHint"></p>
+    <div class="journalFields">
+      <label><span id="dripGrindLabel"></span><input id="dripGrind" type="number" inputmode="decimal" required></label>
+      <label>물이 다 빠진 시간(초)<input id="dripSeconds" type="number" inputmode="decimal" min="0.1" step="0.1" required></label>
+    </div>
+    <p id="dripMeasureNote" class="beanHint"></p>
+    <button type="submit" id="saveDrip" class="beanButton beanSave">기록 저장</button>
+    <p id="dripStatus" class="beanHint" role="status"></p>
+  </form>
+</dialog>
+
+<dialog class="beanDialog journalDialog" id="espressoDialog" aria-labelledby="espressoTitle">
+  <header class="beanDialogHead">
+    <h2 id="espressoTitle">에스프레소</h2>
+    <button type="button" id="closeEspresso" class="beanButton" autofocus>닫기</button>
+  </header>
+  <form id="espressoForm" class="beanDialogBody" novalidate>
+    <label for="espressoBean">원두</label>
+    <div class="beanActions journalBeanPick">
+      <select id="espressoBean"></select>
+      <button type="button" id="espressoHistory" class="beanButton">날짜 · 기록</button>
+    </div>
+    <label id="espressoBeanEntry" hidden>원두 이름<input id="espressoBeanName" type="text" maxlength="120"></label>
+    <p id="espressoAge" class="beanHint"></p>
+    <label for="espressoGrinder">그라인더</label>
+    <select id="espressoGrinder">
+      <option value="wabliss">와블리스 (SSP HU 64mm)</option>
+      <option value="other">다른 그라인더</option>
+    </select>
+    <div id="espressoCustomGear" class="journalFields" hidden>
+      <label>그라인더 이름<input id="espressoName" type="text" maxlength="80"></label>
+      <label>고운 쪽<select id="espressoDirection"><option value="">방향 선택</option><option value="1">작은 숫자</option><option value="-1">큰 숫자</option></select></label>
+    </div>
+    <div class="journalFields">
+      <label>다이얼<input id="espressoGrind" type="number" inputmode="decimal" step="0.1"></label>
+      <label>원두량(g)<input id="espressoDose" type="number" inputmode="decimal" min="0.1" step="0.1"></label>
+    </div>
+    <p id="espressoAdvice" class="beanHint" aria-live="polite"></p>
+    <div class="beanActions">
+      <button type="button" id="applyEspresso" class="beanButton" hidden></button>
+      <button type="button" id="undoEspresso" class="beanButton" hidden>이전 다이얼로 되돌리기</button>
+    </div>
+    <div class="journalFields">
+      <label>추출량(g)<input id="espressoYield" type="number" inputmode="decimal" min="0.1" step="0.1"></label>
+      <label>실제 시간(초)<input id="espressoSeconds" type="number" inputmode="decimal" min="0.1" step="0.1"></label>
+    </div>
+    <div class="beanActions shotTimer">
+      <button type="button" id="espressoTimer" class="beanButton">타이머 시작</button>
+      <output id="espressoClock" role="timer" aria-label="타이머">0.0초</output>
+      <span id="espressoRate">추출 속도 —</span>
+    </div>
+    <button type="submit" id="saveEspresso" class="beanButton beanSave">기록 저장</button>
+    <p id="espressoStatus" class="beanHint" role="status"></p>
+    <details class="timeline espressoTarget">
+      <summary><span id="targetSummary"></span><b>목표 변경</b></summary>
+      <div class="journalFields">
+        <label>목표 원두량(g)<input id="targetDose" type="number" inputmode="decimal" min="0.1" step="0.1"></label>
+        <label>목표 추출량(g)<input id="targetYield" type="number" inputmode="decimal" min="0.1" step="0.1"></label>
+        <label>목표 최소 시간(초)<input id="targetMin" type="number" inputmode="decimal" min="0.1" step="0.1"></label>
+        <label>목표 최대 시간(초)<input id="targetMax" type="number" inputmode="decimal" min="0.1" step="0.1"></label>
+      </div>
+      <button type="button" id="saveTarget" class="beanButton">목표 저장</button>
+      <p id="targetStatus" class="beanHint" role="status"></p>
+    </details>
+  </form>
+</dialog>
+
 <main class="brew" id="brew" tabindex="-1" aria-label="추출 화면">
   <header class="bar">
     <button type="button" id="back" class="chip-button">← 설정</button>
@@ -234,6 +342,7 @@
   </header>
   <p class="brew-note" id="orderNote"></p>
   <p class="brew-note" id="brewNote" role="status"></p>
+  <button type="button" id="dripMeasure" class="chip-button dripMeasure" hidden>물 빠짐 기록</button>
 
   <div class="cockpit">
     <div class="banner" id="now">
