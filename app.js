@@ -1831,7 +1831,7 @@ function importBeans(text) {
   const journal = backup && Object.hasOwn(payload, "journal") ? journalData(payload.journal) : null;
   const many = Object.hasOwn(payload, "beans"), entries = many ? payload.beans : [payload];
   if (!Array.isArray(entries) || entries.length > BEAN_LIMIT) throw new Error(`백업의 원두 목록(beans)은 ${BEAN_LIMIT}개 이하의 배열이어야 합니다.`);
-  if (!entries.length && !added.grinders.length && !added.drippers.length && !journal?.shots.length && !journal?.bags.length && !journal?.target) {
+  if (!entries.length && !added.grinders.length && !added.drippers.length && !journal?.shots.length && !journal?.bags.length && !journal?.target && !journal?.damaged.length) {
     throw new Error("백업에 불러올 원두나 장비가 없습니다.");
   }
   const known = new Set();
@@ -2083,7 +2083,7 @@ function saveDraft() {
     renderDripJournal();
     set("beanNotice", [draftBeans.length ? `${draftBeans.length}개 원두를 저장했습니다.` : "",
       equipped ? `장비 ${equipped}개를 저장했습니다.` : "",
-      brewBackup ? (brewBackup.changed ? `추출 기록 ${brewBackup.added}건과 봉투 정보를 확인했어요.` : "이미 불러온 봉투와 기록이에요.") : ""].filter(Boolean).join(" "));
+      brewBackup?.notice ?? ""].filter(Boolean).join(" "));
     if (step === "gear") set("gearNotice", $("beanNotice").textContent);
     $("beanJson").value = "";
     clearPreview();
@@ -2245,7 +2245,7 @@ function previewBeans() {
   }
   if (draftJournal) {
     const { shots, bags, damaged } = draftJournal;
-    appendBeanText($("previewList"), "p", `추출 기록 ${shots.length}건 · 원두 봉투 ${bags.length}개${damaged ? ` · 손상된 항목 ${damaged}개 제외` : ""}`);
+    appendBeanText($("previewList"), "p", `추출 기록 ${shots.length}건 · 원두 봉투 ${bags.length}개${damaged.length ? ` · 손상 원문 ${damaged.length}개 보관` : ""}`);
   }
   for (const bean of draftBeans.map(materializeBean)) {
     const card = document.createElement("article"), c5 = isC5(bean.gear);
@@ -2284,6 +2284,7 @@ function previewBeans() {
 
 const BEAN_COPY = { dialog: "beanDialog", box: "manualCopy", text: "copyText" };
 const EQUIP_COPY = { dialog: "equipDialog", box: "equipManual", text: "equipCopyText" };
+const JOURNAL_COPY = { dialog: "journalDialog", box: "journalManual", text: "journalCopyText" };
 
 async function copyText(area, text, notice, success, detail = "") {
   $(area.box).hidden = true;
@@ -2359,10 +2360,6 @@ function initBeans() {
     const beans = saved.valid.map(({ bean, gear, order, settings }) => ({ bean, gear, order, settings }));
     const { grinders, drippers } = library, equipped = grinders.length + drippers.length;
     const journal = loadJournal();
-    if (journal.blocked) {
-      set("copyNotice", "추출 기록을 읽을 수 없어 전체 백업을 복사할 수 없습니다.");
-      return;
-    }
     const { version, bags, shots, target, damaged } = journal;
     const brewBackup = bags.length || shots.length || target ? { journal: { version, bags, shots, target } } : {};
     const text = JSON.stringify({ schemaVersion: SCHEMA, kind: "backup", grinders, drippers, beans, ...brewBackup }, null, 1);
@@ -2370,7 +2367,8 @@ function initBeans() {
       saved.damaged.length ? `손상된 ${saved.damaged.length}개는 빠졌습니다.` : "",
       library.blocked ? "추가한 장비는 저장값을 읽을 수 없어 빠졌습니다." : library.damaged.length ? `손상된 장비 ${library.damaged.length}개는 빠졌습니다.` : "",
       saved.deferred.length ? `중복 또는 저장 한도로 보류된 ${saved.deferred.length}개는 빠졌습니다.` : "",
-      damaged ? `손상된 기록 항목 ${damaged}개는 빠졌습니다.` : "",
+      journal.blocked ? "추출 기록과 봉투 정보는 읽을 수 없어 빠졌습니다."
+        : damaged.length ? `손상된 기록 항목 ${damaged.length}개는 빠졌습니다.` : "",
     ].filter(Boolean).join(" ");
     const counts = `내 원두 ${beans.length}개와 추가한 장비 ${equipped}개`;
     return copyText(BEAN_COPY, text, "copyNotice", `${counts}${Object.keys(brewBackup).length ? `, 봉투 ${bags.length}개와 추출 기록 ${shots.length}건` : ""}를 복사했습니다.`, detail);
@@ -2399,7 +2397,9 @@ const JOURNAL_KEY = "journal-v1";
 const WABLISS = "와블리스 (SSP HU 64mm)";
 const DEFAULT_TARGET = { dose: 18, yield: 38, min: 25, max: 30 };
 const BAG_AGE_WINDOW = 3;
-const STEP_CAP = 3;
+const WABLISS_DAILY = 0.1;
+const WABLISS_AGE_LIMIT = 60;
+const WABLISS_STEP_LIMIT = 2;
 const SAVE_JOURNAL_ERROR = "저장하지 못했습니다. 브라우저의 저장 공간이나 차단 설정을 확인해 주세요.";
 let dripRun = null, bagEdit = null, espressoStart = null, espressoUndo = null;
 const dripOverrides = new Map();
@@ -2457,34 +2457,40 @@ function journalData(raw) {
   if (!isObject(raw) || raw.version !== 1 || !Array.isArray(raw.shots) || !Array.isArray(raw.bags)) {
     throw new Error("추출 기록을 읽을 수 없습니다.");
   }
-  const validUnique = (items, valid) => {
+  const damaged = storedList(raw.damaged);
+  const validUnique = (items, valid, kind) => {
     const ids = new Set();
     return items.filter((item) => {
-      if (!valid(item) || ids.has(item.id)) return false;
+      if (!valid(item) || ids.has(item.id)) {
+        damaged.push({ kind, item });
+        return false;
+      }
       ids.add(item.id);
       return true;
     });
   };
-  const bags = validUnique(raw.bags, validBag), shots = validUnique(raw.shots, validShot);
+  const bags = validUnique(raw.bags, validBag, "bag"), shots = validUnique(raw.shots, validShot, "shot");
+  if (raw.target != null && !validTarget(raw.target)) damaged.push({ kind: "target", item: raw.target });
   return {
     version: 1, bags, shots, target: validTarget(raw.target) ? raw.target : null,
-    damaged: raw.bags.length + raw.shots.length - bags.length - shots.length + Number(raw.target != null && !validTarget(raw.target)),
+    damaged,
   };
 }
 
-const emptyJournal = () => ({ version: 1, bags: [], shots: [], target: null, damaged: 0 });
+const emptyJournal = () => ({ version: 1, bags: [], shots: [], target: null, damaged: [], raw: null });
 
 function loadJournal() {
+  let raw = null;
   try {
-    const raw = store.read(JOURNAL_KEY);
-    return raw === null ? emptyJournal() : journalData(JSON.parse(raw));
+    raw = store.read(JOURNAL_KEY);
+    return raw === null ? emptyJournal() : { ...journalData(JSON.parse(raw)), raw };
   } catch {
-    return { ...emptyJournal(), blocked: true };
+    return { ...emptyJournal(), raw, blocked: true };
   }
 }
 
-function writeJournal({ version, bags, shots, target }) {
-  try { store.write(JOURNAL_KEY, { version, bags, shots, target }); }
+function writeJournal({ version, bags, shots, target, damaged }) {
+  try { store.write(JOURNAL_KEY, { version, bags, shots, target, ...(damaged.length ? { damaged } : {}) }); }
   catch { throw new Error(SAVE_JOURNAL_ERROR); }
 }
 
@@ -2496,9 +2502,21 @@ function mergeJournal(current, incoming) {
   };
   const bags = additions(current.bags, incoming.bags), shots = additions(current.shots, incoming.shots);
   const target = current.target ?? incoming.target;
+  const currentBags = new Map(current.bags.map((bag) => [bag.id, bag]));
+  const bagConflict = incoming.bags.some((bag) => currentBags.has(bag.id) && currentBags.get(bag.id).roast !== bag.roast);
+  const targetConflict = current.target && incoming.target && ["dose", "yield", "min", "max"].some((key) => current.target[key] !== incoming.target[key]);
+  const incomingDamage = new Map(incoming.damaged.map((item) => [JSON.stringify(item), item]));
+  for (const item of current.damaged) incomingDamage.delete(JSON.stringify(item));
+  const damaged = [...current.damaged, ...incomingDamage.values()];
+  const changed = Boolean(bags.length || shots.length || target !== current.target || incomingDamage.size);
+  const notice = [
+    changed ? `추출 기록 ${shots.length}건과 봉투 정보를 확인했어요.` : "",
+    targetConflict ? "에스프레소 목표가 달라 현재 목표를 유지했어요." : "",
+    bagConflict ? "같은 봉투의 볶은 날짜가 달라 현재 날짜를 유지했어요." : "",
+  ].filter(Boolean).join(" ") || "이미 불러온 봉투와 기록이에요.";
   return {
-    changed: Boolean(bags.length || shots.length || target !== current.target), added: shots.length,
-    value: { ...current, bags: [...current.bags, ...bags], shots: [...current.shots, ...shots], target },
+    changed, notice,
+    value: { ...current, bags: [...current.bags, ...bags], shots: [...current.shots, ...shots], target, damaged },
   };
 }
 
@@ -2516,6 +2534,8 @@ async function editJournal(status, edit, done) {
 
 const newest = (a, b) => b.at - a.at || b.id.localeCompare(a.id);
 const activeBag = (journal, key) => journal.bags.filter((bag) => bag.bean.key === key).sort(newest)[0];
+// 같은 밀리초에 저장한 기록은 나중에 추가한 것을 먼저 보여 준다.
+const newestShots = (shots) => shots.slice().reverse().sort((a, b) => b.at - a.at);
 const ageOfShot = (shot, bags) => roastAge(bags.get(shot.bag)?.roast, shot.day);
 const shotRate = (shot) => (shot.mode === "espresso" ? shot.yield : shot.water) / shot.seconds;
 const targetRates = (target) => [target.yield / target.max, target.yield / target.min];
@@ -2531,7 +2551,7 @@ function shotMismatch(shot, target) {
 function shotContext(shot) {
   const gear = squash(shot.grinder);
   const fields = shot.mode === "espresso"
-    ? [shot.grinderKind, gear, shot.direction]
+    ? [shot.grinderKind, gear]
     : [gear, squash(shot.dripper), shot.unit, shot.profile, shot.water];
   return JSON.stringify([shot.bean.key, shot.mode, ...fields]);
 }
@@ -2556,21 +2576,45 @@ function currentDripGrind(context) {
   return dripOverrides.get(shotContext(context)) ?? context.baseline;
 }
 
-// 같은 날의 서로 다른 눈금 세 개 이상이 같은 방향으로 움직일 때만 변화 폭을 추정한다.
-function measuredSlope(shots, latest, direction) {
-  const groups = new Map();
-  for (const shot of shots) {
-    if (shot.day !== latest.day || (shot.mode === "espresso"
-        && (Math.abs(shot.dose - latest.dose) > 0.5 || Math.abs(shot.yield / latest.yield - 1) > 0.05))) continue;
-    const rates = groups.get(shot.grind) ?? [];
-    rates.push(shotRate(shot));
-    groups.set(shot.grind, rates);
+const ageDifference = (current, previous) => Math.min(current, WABLISS_AGE_LIMIT) - Math.min(previous, WABLISS_AGE_LIMIT);
+
+function startingGrind(context, older, bags, age, inTarget) {
+  if (!older.length) return null;
+  const suitable = older.filter((shot) => inTarget(shotRate(shot)));
+  const previous = suitable[0];
+  const previousAge = previous ? ageOfShot(previous, bags) : null;
+  if (age !== null) {
+    const nearby = suitable.map((shot) => [shot, ageOfShot(shot, bags)])
+      .filter(([, days]) => days !== null && Math.abs(days - age) <= BAG_AGE_WINDOW)
+      .sort((a, b) => Math.abs(a[1] - age) - Math.abs(b[1] - age))[0];
+    if (nearby) return { grind: nearby[0].grind, reason: `이전 봉투 ${nearby[1]}일째에 목표 속도에 든 값이에요.` };
+    if (context.grinderKind === "wabliss" && previousAge !== null) {
+      const finer = tenth(ageDifference(age, previousAge) * WABLISS_DAILY);
+      const adjustment = finer === 0 ? "유지해요." : `${Math.abs(finer)} ${finer > 0 ? "곱게" : "굵게"} 맞춰요.`;
+      return { grind: tenth(previous.grind - context.direction * finer), reason: `이전 적정 기록 ${previousAge}일째에서 ${age}일째로, ${adjustment}` };
+    }
   }
-  const means = [...groups].map(([grind, rates]) => [grind, rates.reduce((a, b) => a + b, 0) / rates.length]).sort((a, b) => a[0] - b[0]);
-  if (means.length < 3) return null;
-  const slopes = means.slice(1).map(([grind, rate], i) => direction * (rate - means[i][1]) / (grind - means[i][0]));
-  const min = Math.min(...slopes), max = Math.max(...slopes);
-  return min > 0 && max <= min * 3 ? slopes.reduce((a, b) => a + b, 0) / slopes.length : null;
+  const missingDate = age === null || (previous && previousAge === null) || ageOfShot(older[0], bags) === null;
+  return { grind: older[0].grind, reason: missingDate
+    ? "볶은 날짜 정보가 부족해 최근 유효 분쇄도를 보여요."
+    : "비슷한 날짜의 적정 기록이 없어 최근 유효 분쇄도를 보여요." };
+}
+
+function wablissAdjustment(shot, bag, today, low, high) {
+  const age = roastAge(bag?.roast, today), previousAge = roastAge(bag?.roast, shot.day);
+  const knownAge = age !== null && previousAge !== null;
+  const days = Math.max(0, knownAge ? ageDifference(age, previousAge) : dayNumber(today) - dayNumber(shot.day));
+  const drift = tenth(days * WABLISS_DAILY);
+  const rate = shotRate(shot), faster = rate > high + 1e-9, slower = rate < low - 1e-9;
+  const deviation = faster ? rate / high - 1 : slower ? 1 - rate / low : 0;
+  const correction = deviation === 0 ? 0 : (deviation <= 0.15 + 1e-9 ? 0.5 : 1) * (faster ? 1 : -1);
+  const total = tenth(drift + correction);
+  const finer = Math.max(-WABLISS_STEP_LIMIT, Math.min(WABLISS_STEP_LIMIT, total));
+  const parts = [];
+  if (days) parts.push(`${knownAge && age > WABLISS_AGE_LIMIT ? "60일까지만 " : ""}${days}일 지나 ${drift} 곱게`);
+  if (correction) parts.push(`${faster ? "빨라서" : "느려서"} ${Math.abs(correction)} ${faster ? "곱게" : "굵게"}`);
+  if (total !== finer) parts.push(`한 번에 ${WABLISS_STEP_LIMIT}까지만 조절`);
+  return { finer, reason: parts.length ? parts.join(" · ") : "목표 속도라 유지해요." };
 }
 
 function nextGrind(journal, context, bag, today = localDay()) {
@@ -2579,36 +2623,31 @@ function nextGrind(journal, context, bag, today = localDay()) {
   const [min, max] = context.limits ?? [-Infinity, Infinity];
   const fits = (grind) => grind !== null && grind >= min && grind <= max;
   const inTarget = (rate) => rate >= low - 1e-9 && rate <= high + 1e-9;
-  const matching = journal.shots.filter((shot) => shotContext(shot) === shotContext(context)).sort(newest);
-  const here = matching.filter((shot) => shot.bag === (bag?.id ?? null));
-  const latest = here[0];
+  const matching = newestShots(journal.shots.filter((shot) => shotContext(shot) === shotContext(context)));
+  const mismatch = matching.length ? shotMismatch(matching[0], target) : "";
+  const valid = matching.filter((shot) => fits(shot.grind) && !shotMismatch(shot, target));
+  const latest = valid.find((shot) => shot.bag === (bag?.id ?? null));
+  const evidence = (advice) => mismatch
+    ? { ...advice, reason: `${mismatch} ${valid.length ? "이전 유효 기록 기준. " : ""}${advice.reason}` } : advice;
   if (!latest) {
-    const age = roastAge(bag?.roast, today);
     const bags = new Map(journal.bags.filter(({ bean }) => bean.key === context.bean.key).map((item) => [item.id, item]));
-    const older = matching.filter((shot) => fits(shot.grind) && !shotMismatch(shot, target));
-    if (bag && age !== null) {
-      const nearby = older.map((shot) => [shot, ageOfShot(shot, bags)])
-        .filter(([shot, days]) => days !== null && Math.abs(days - age) <= BAG_AGE_WINDOW && inTarget(shotRate(shot)))
-        .sort((a, b) => Math.abs(a[1] - age) - Math.abs(b[1] - age) || newest(a[0], b[0]))[0];
-      if (nearby) return { grind: nearby[0].grind, reason: `이전 봉투 ${nearby[1]}일째에 목표 속도에 든 값이에요.` };
-    }
-    if (older.length) return { grind: older[0].grind, reason: "비슷한 날짜의 목표 속도 기록이 없어 최근 분쇄도를 보여요." };
-    if (fits(baseline)) return { grind: baseline, reason: "맞는 추출 기록이 없어 레시피 값으로 시작해요." };
-    return { reason: "맞는 추출 기록이 없어요. 시작 분쇄도를 직접 정해 주세요." };
+    const advice = startingGrind(context, valid, bags, roastAge(bag?.roast, today), inTarget);
+    if (advice) return evidence(advice);
+    if (fits(baseline)) return evidence({ grind: baseline, reason: "맞는 추출 기록이 없어 레시피 값으로 시작해요." });
+    return evidence({ reason: "맞는 추출 기록이 없어요. 시작 분쇄도를 직접 정해 주세요." });
   }
-  const mismatch = shotMismatch(latest, target);
-  if (mismatch) return { reason: mismatch + " 목표량에 맞춘 뒤 다시 기록해 주세요." };
-  if (!fits(latest.grind)) return { reason: "최근 분쇄도가 사용할 수 있는 범위를 벗어났어요." };
+  if (context.grinderKind === "wabliss") {
+    const { finer, reason } = wablissAdjustment(latest, bag, today, low, high);
+    return evidence({ grind: tenth(latest.grind - direction * finer), reason });
+  }
   const rate = shotRate(latest);
   const label = latest.mode === "drip" ? `최근 ${latest.seconds}초` : `최근 ${rateLabel(rate)}`;
-  if (inTarget(rate)) return { grind: latest.grind, reason: `${label}, 목표 범위라 유지해요.` };
-  if (!direction) return { reason: "고운 쪽의 숫자 방향을 선택해 주세요." };
+  if (inTarget(rate)) return evidence({ grind: latest.grind, reason: `${label}, 목표 범위라 유지해요.` });
+  if (!direction) return evidence({ reason: "고운 쪽의 숫자 방향을 선택해 주세요." });
   const fast = rate > high;
-  const slope = latest.bag && measuredSlope(here.filter((shot) => !shotMismatch(shot, target)), latest, direction);
-  const steps = slope ? Math.max(1, Math.min(STEP_CAP, Math.round(Math.abs(rate - (low + high) / 2) / slope / step))) : 1;
-  const grind = Math.min(max, Math.max(min, tenth(latest.grind + (fast ? -direction : direction) * step * steps)));
-  if (grind === latest.grind) return { reason: `${label}, 이미 사용할 수 있는 분쇄도 한계예요.` };
-  return { grind, reason: `${label}, ${fast ? "빨라서 곱게" : "느려서 굵게"} ${slope ? "같은 봉투 기록을 참고해" : "한 단계"} 조절해요.` };
+  const grind = Math.min(max, Math.max(min, tenth(latest.grind - direction * (fast ? step : -step))));
+  if (grind === latest.grind) return evidence({ reason: `${label}, 이미 사용할 수 있는 분쇄도 한계예요.` });
+  return evidence({ grind, reason: `${label}, ${fast ? "빨라서 곱게" : "느려서 굵게"} 한 단계 조절해요.` });
 }
 
 function renderDripJournal() {
@@ -2629,6 +2668,8 @@ function renderDripMeasure() {
   const button = $("dripMeasure");
   const visible = Boolean(dripRun) && ["running", "paused", "done"].includes(state);
   if (button.hidden === visible) button.hidden = !visible;
+  const hint = $("dripExitHint"), remind = visible && state === "done" && !dripRun.saved;
+  if (hint.hidden === remind) hint.hidden = !remind;
   if (!visible) return;
   const disabled = time < 0 || dripRun.saved;
   if (button.disabled !== disabled) button.disabled = disabled;
@@ -2712,8 +2753,10 @@ function journalSelection(saved) {
 function renderHistory(saved, bean = journalSelection(saved), status = "") {
   const history = $("shotHistory");
   history.replaceChildren();
-  set("journalStatus", status || (saved.blocked ? "추출 기록을 읽을 수 없어요."
-    : saved.damaged ? `읽을 수 없는 항목 ${saved.damaged}개를 건너뛰었어요.` : ""));
+  const warning = saved.blocked ? "추출 기록을 읽을 수 없어요."
+    : saved.damaged.length ? `읽을 수 없는 항목 ${saved.damaged.length}개의 원문을 보관했어요.` : "";
+  set("journalStatus", [status, warning].filter(Boolean).join(" "));
+  $("journalRecovery").hidden = saved.raw === null || (!saved.blocked && !saved.damaged.length);
   $("bagEditor").hidden = !bean || saved.blocked;
   if (!bean) return;
   const bag = activeBag(saved, bean.key);
@@ -2721,7 +2764,7 @@ function renderHistory(saved, bean = journalSelection(saved), status = "") {
   $("roastDate").max = localDay();
   $("roastDate").value = bag?.roast ?? "";
   set("journalAge", ageLabel(roastAge(bag?.roast, localDay())));
-  const rows = saved.shots.filter((shot) => shot.bean.key === bean.key).sort(newest);
+  const rows = newestShots(saved.shots.filter((shot) => shot.bean.key === bean.key));
   if (!rows.length) {
     appendBeanText(history, "p", "아직 추출 기록이 없어요.").className = "beanHint";
     return;
@@ -2756,6 +2799,28 @@ function renderHistory(saved, bean = journalSelection(saved), status = "") {
   }
 }
 
+function cleanDamagedJournal() {
+  const before = loadJournal();
+  if (before.raw === null || (!before.blocked && !before.damaged.length)) return;
+  const scope = before.blocked ? "읽을 수 없는 추출 기록 저장값 전체를 지울까요?"
+    : `손상 원문 ${before.damaged.length}개를 지울까요? 정상 기록은 남아요.`;
+  if (!window.confirm(`먼저 ‘손상 원문 복사’로 원문을 보관할 수 있어요.\n${scope}`)) return;
+  return changeStorage(JOURNAL_KEY, () => {
+    const current = loadJournal();
+    if (current.raw !== before.raw) throw new Error("다른 탭에서 기록이 바뀌었어요. 다시 확인해 주세요.");
+    if (current.blocked) {
+      try { store.remove([JOURNAL_KEY]); } catch { throw new Error(SAVE_JOURNAL_ERROR); }
+    } else {
+      current.damaged = [];
+      writeJournal(current);
+    }
+    $("journalManual").hidden = true;
+    $("journalCopyText").value = "";
+    renderHistory(loadJournal(), undefined, "손상된 저장값을 정리했어요.");
+    renderDripJournal();
+  }, (error) => set("journalStatus", error.message));
+}
+
 function saveRoastDate() {
   if (!bagEdit) return;
   const { bean, fresh, id, roast: previous } = bagEdit;
@@ -2776,7 +2841,13 @@ function saveRoastDate() {
       }
       current.roast = roast;
     } else {
-      saved.bags.push({ id: journalId(), bean, roast, at: Math.max(Date.now(), (current?.at ?? -1) + 1) });
+      const bag = { id: journalId(), bean, roast, at: Math.max(Date.now(), (current?.at ?? -1) + 1) };
+      saved.bags.push(bag);
+      if (!current && !fresh) {
+        for (const shot of saved.shots) {
+          if (shot.bean.key === bean.key && shot.bag === null && roastAge(roast, shot.day) !== null) shot.bag = bag.id;
+        }
+      }
     }
   }, () => renderHistory(loadJournal(), bean, fresh ? "새 봉투를 열었어요." : "볶은 날짜를 저장했어요."));
 }
@@ -2810,11 +2881,7 @@ function espressoContext(saved) {
 }
 
 function espressoRecommendation(saved, context, bag) {
-  if (!context) return { reason: "원두와 그라인더를 먼저 정해 주세요." };
-  const { target } = context;
-  const dose = Number($("espressoDose").value), yieldWeight = Number($("espressoYield").value);
-  const mismatch = shotMismatch({ mode: "espresso", dose: dose || target.dose, yield: yieldWeight || target.yield }, target);
-  return mismatch ? { reason: mismatch + " 목표량에 맞춘 뒤 분쇄도를 조절해 주세요." } : nextGrind(saved, context, bag);
+  return context ? nextGrind(saved, context, bag) : { reason: "원두와 그라인더를 먼저 정해 주세요." };
 }
 
 function renderEspresso() {
@@ -2890,6 +2957,7 @@ function saveEspressoShot(event) {
   return editJournal("espressoStatus", (current) => {
     current.shots.push(shot);
   }, () => {
+    espressoUndo = null;
     $("espressoSeconds").value = "";
     $("espressoYield").value = "";
     set("espressoClock", "0.0초");
@@ -2910,7 +2978,16 @@ function initJournal() {
     openJournal(selected && journalBean(selected));
   });
   $("journalBean").addEventListener("change", () => renderHistory(loadJournal()));
-  $("journalDialog").addEventListener("close", () => renderEspresso());
+  $("journalDialog").addEventListener("close", () => {
+    $("journalManual").hidden = true;
+    $("journalCopyText").value = "";
+    renderEspresso();
+  });
+  $("copyDamagedJournal").addEventListener("click", () => {
+    const saved = loadJournal();
+    if (saved.raw !== null) return copyText(JOURNAL_COPY, saved.raw, "journalStatus", "추출 기록 저장 원문을 복사했어요.");
+  });
+  $("cleanDamagedJournal").addEventListener("click", cleanDamagedJournal);
   $("saveRoast").addEventListener("click", saveRoastDate);
   $("newBag").addEventListener("click", newBagForm);
   $("dripMeasure").addEventListener("click", openDripRecord);
@@ -2935,8 +3012,7 @@ function initJournal() {
   for (const id of ["espressoBean", "espressoBeanName", "espressoGrinder", "espressoName", "espressoDirection", "espressoGrind"]) {
     $(id).addEventListener("input", () => { espressoUndo = null; renderEspresso(); });
   }
-  for (const id of ["espressoDose", "espressoYield"]) $(id).addEventListener("input", renderEspresso);
-  $("espressoSeconds").addEventListener("input", renderEspressoRate);
+  for (const id of ["espressoYield", "espressoSeconds"]) $(id).addEventListener("input", renderEspressoRate);
   $("applyEspresso").addEventListener("click", () => {
     const saved = loadJournal(), context = espressoContext(saved);
     if (!context) return;
